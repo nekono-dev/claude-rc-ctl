@@ -165,7 +165,7 @@ async function scenario(
   }
 }
 
-test("claude-rc-maint/AC-1: 本体が更新されたサーバーは、セッションがないときも、実行中でないセッションだけがあるときも再起動される", async () => {
+test("本体が更新されたサーバーは、セッションがないときも、実行中でないセッションだけがあるときも再起動される", async () => {
   const none = await scenario([], { stale: true })
   assert.equal(none.r.status, 0, none.r.err)
   assert.ok(none.restarted)
@@ -184,7 +184,7 @@ test("claude-rc-maint/AC-1: 本体が更新されたサーバーは、セッシ�
   assert.ok(legacy.restarted)
 })
 
-test("claude-rc-maint/AC-2: 未登録の名前を指定すると、何も再起動せずに失敗する", () => {
+test("未登録の名前を指定すると、何も再起動せずに失敗する", () => {
   const e = makeEnv()
   const r = e.run(CTL, ["maintain", "nothing"])
   assert.equal(r.status, 1)
@@ -194,7 +194,7 @@ test("claude-rc-maint/AC-2: 未登録の名前を指定すると、何も再起�
   assert.equal(e.run(CTL, ["archive", "--all"]).status, 1)
 })
 
-test("claude-rc-maint/AC-3: 本体が更新されたサーバーでも、実行中の子プロセスかリマインダーを持つセッションがあれば、警告が表示され再起動されない", async () => {
+test("本体が更新されたサーバーでも、実行中の子プロセスかリマインダーを持つセッションがあれば、警告が表示され再起動されない", async () => {
   const busy = await scenario([{ busy: true }, {}], { stale: true })
   assert.equal(busy.r.status, 0, busy.r.err)
   assert.ok(!busy.restarted)
@@ -217,7 +217,7 @@ test("claude-rc-maint/AC-3: 本体が更新されたサーバーでも、実行�
   assert.ok(empty.restarted, "タスクが0件なら再起動される")
 })
 
-test("claude-rc-maint/AC-4: 停止中のインスタンスと、本体が更新されていないサーバーは、セッションの有無によらず再起動されない", async () => {
+test("停止中のインスタンスと、本体が更新されていないサーバーは、セッションの有無によらず再起動されない", async () => {
   for (const sessions of [[], [{ minutes: 90000 }]]) {
     const { r, restarted } = await scenario(sessions)
     assert.equal(r.status, 0, r.err)
@@ -239,7 +239,7 @@ test("claude-rc-maint/AC-4: 停止中のインスタンスと、本体が更新�
   }
 })
 
-test("claude-rc-maint/AC-5: 固定した実行ファイルと元の場所の claude が異なるサーバーは再起動され、同じか元の場所が開けなければ再起動されない", async () => {
+test("固定した実行ファイルと元の場所の claude が異なるサーバーは再起動され、同じか元の場所が開けなければ再起動されない", async () => {
   const upd = await scenario([], { pin: "updated" })
   assert.equal(upd.r.status, 0, upd.r.err)
   assert.ok(upd.restarted)
@@ -251,7 +251,7 @@ test("claude-rc-maint/AC-5: 固定した実行ファイルと元の場所の cla
   assert.ok(!(await scenario([], { pin: "absent" })).restarted)
 })
 
-test("claude-rc-maint/AC-6: 固定した実行ファイルが削除されたサーバーは、警告され、実行中のセッションがなければ再起動され、あれば再起動されない", async () => {
+test("固定した実行ファイルが削除されたサーバーは、警告され、実行中のセッションがなければ再起動され、あれば再起動されない", async () => {
   const none = await scenario([], { pin: "same", remove: true })
   assert.equal(none.r.status, 0, none.r.err)
   assert.ok(none.restarted)
@@ -276,7 +276,7 @@ test("claude-rc-maint/AC-6: 固定した実行ファイルが削除されたサ�
   )
 })
 
-test("claude-rc-maint/AC-8: 一括判定を指示すると、条件を満たす複数のインスタンスが再起動され、満たさないものは飛ばされる", async () => {
+test("一括判定を指示すると、条件を満たす複数のインスタンスが再起動され、満たさないものは飛ばされる", async () => {
   const e = makeEnv()
   const names = ["aa", "bb", "cc", "dd", "ee"]
   const srvs = []
@@ -314,7 +314,7 @@ test("claude-rc-maint/AC-8: 一括判定を指示すると、条件を満たす�
 
 const UNITS = ["claude-rc-maint.service", "claude-rc-maint.timer"]
 
-test("claude-rc-maint/AC-9: インストーラを実行すると、定期実行のユニットが配置されて有効化され、旧名のユニットは無効化されて撤去される", () => {
+test("インストーラを実行すると、定期実行のユニットが配置されて有効化され、旧名のユニットは無効化されて撤去される", () => {
   const e = makeEnv()
   const unitDir = join(e.home, ".config/systemd/user")
   // 旧名のユニットが残っている環境からの導入でも、旧ユニットは撤去される
@@ -354,7 +354,7 @@ test("claude-rc-maint/AC-9: インストーラを実行すると、定期実行�
   )
 })
 
-test("claude-rc-maint/AC-10: 削除を指示すると、定期実行のユニットが無効化されて撤去される", () => {
+test("削除を指示すると、定期実行のユニットが無効化されて撤去される", () => {
   const e = makeEnv()
   const { res } = installFixture(e)
   assert.equal(res.status, 0, res.err)
@@ -369,7 +369,7 @@ test("claude-rc-maint/AC-10: 削除を指示すると、定期実行のユニッ
   for (const u of UNITS) assert.ok(!existsSync(join(unitDir, u)))
 })
 
-test("claude-rc-maint/AC-11: 確認のみを指定すると、対象と理由が表示され、サーバーは再起動されない", async () => {
+test("確認のみを指定すると、対象と理由が表示され、サーバーは再起動されない", async () => {
   const upd = await scenario([{}], {
     stale: true,
     args: ["maintain", "--dry-run", "inst"],
@@ -393,7 +393,7 @@ test("claude-rc-maint/AC-11: 確認のみを指定すると、対象と理由が
   )
 })
 
-test("claude-rc-maint/AC-16: 登録済みインスタンスが10件のとき、一括判定が5秒以内に終わる", () => {
+test("登録済みインスタンスが10件のとき、一括判定が5秒以内に終わる", () => {
   const e = makeEnv()
   for (let i = 0; i < 10; i++) e.register(`n${i}`, "/x")
   const r = e.run(CTL, ["maintain", "--all"])
@@ -404,7 +404,7 @@ test("claude-rc-maint/AC-16: 登録済みインスタンスが10件のとき、�
 const FAILED =
   "[08:26:18] Session failed: spawn error: ENOENT: no such file or directory, posix_spawn '/x/claude.exe' cse_01"
 
-test("claude-rc-maint/AC-12: サーバーの画面出力にセッションの起動失敗の記録があると、警告と対処が表示され、サーバーは再起動されない", async () => {
+test("サーバーの画面出力にセッションの起動失敗の記録があると、警告と対処が表示され、サーバーは再起動されない", async () => {
   const e = makeEnv()
   e.register("inst", "/x")
   const srv = await makeServer(e, [])
@@ -432,7 +432,7 @@ test("claude-rc-maint/AC-12: サーバーの画面出力にセッションの起
   }
 })
 
-test("claude-rc-maint/AC-13: 警告済みの起動失敗は次回の判定で繰り返し警告されず、新しい失敗とサーバーの再起動後の失敗は警告される", async () => {
+test("警告済みの起動失敗は次回の判定で繰り返し警告されず、新しい失敗とサーバーの再起動後の失敗は警告される", async () => {
   const e = makeEnv()
   e.register("inst", "/x")
   const srv = await makeServer(e, [])
@@ -493,7 +493,7 @@ const OK = {
   message: { role: "assistant", content: [{ type: "text", text: "done" }] },
 }
 
-test("claude-rc-maint/AC-14: セッションの記録の最後が認証失敗だと、警告と対処が表示され、サーバーは再起動されない。回復したセッションや、サーバーの起動前の記録、別のディレクトリの記録は警告されない", async () => {
+test("セッションの記録の最後が認証失敗だと、警告と対処が表示され、サーバーは再起動されない。回復したセッションや、サーバーの起動前の記録、別のディレクトリの記録は警告されない", async () => {
   const e = makeEnv()
   e.register("inst", "/x")
   const srv = await makeServer(e, [])
@@ -524,7 +524,7 @@ test("claude-rc-maint/AC-14: セッションの記録の最後が認証失敗だ
   }
 })
 
-test("claude-rc-maint/AC-15: 警告済みの認証失敗は次回の判定で繰り返し警告されず、新しい失敗は警告され、確認のみでは記録されない", async () => {
+test("警告済みの認証失敗は次回の判定で繰り返し警告されず、新しい失敗は警告され、確認のみでは記録されない", async () => {
   const e = makeEnv()
   e.register("inst", "/x")
   const srv = await makeServer(e, [])
@@ -552,7 +552,7 @@ test("claude-rc-maint/AC-15: 警告済みの認証失敗は次回の判定で繰
   }
 })
 
-test("claude-rc-maint/AC-7: 一括判定で使われていない古い版は削除され、使われている版と作られたばかりの版は残り、確認のみでは削除されない", async () => {
+test("一括判定で使われていない古い版は削除され、使われている版と作られたばかりの版は残り、確認のみでは削除されない", async () => {
   const e = makeEnv()
   const root = versionsOf(e)
   const old = new Date(Date.now() - 3_600_000)

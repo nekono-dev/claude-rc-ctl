@@ -10,7 +10,7 @@ const proj = (e, name) => {
   return d
 }
 
-test("claude-rc-ctl/AC-1: 登録すると作業ディレクトリが保存され、サービスが有効化と同時に起動される", () => {
+test("登録すると作業ディレクトリが保存され、サービスが有効化と同時に起動される", () => {
   const e = makeEnv()
   const d = proj(e, "alpha")
   const r = e.run(CTL, ["add", d, "a1"])
@@ -24,14 +24,14 @@ test("claude-rc-ctl/AC-1: 登録すると作業ディレクトリが保存され
   )
 })
 
-test("claude-rc-ctl/AC-2: 名前を省略するとディレクトリ名が登録名になる", () => {
+test("名前を省略するとディレクトリ名が登録名になる", () => {
   const e = makeEnv()
   const r = e.run(CTL, ["add", proj(e, "beta")])
   assert.equal(r.status, 0, r.err)
   assert.ok(existsSync(join(e.confDir, "beta.env")))
 })
 
-test("claude-rc-ctl/AC-3: 登録解除するとサービスが無効化と同時に停止され、登録情報が削除される", () => {
+test("登録解除するとサービスが無効化と同時に停止され、登録情報が削除される", () => {
   const e = makeEnv()
   e.run(CTL, ["add", proj(e, "gamma"), "g"])
   const r = e.run(CTL, ["remove", "g"])
@@ -42,7 +42,7 @@ test("claude-rc-ctl/AC-3: 登録解除するとサービスが無効化と同時
   assert.ok(!existsSync(join(e.confDir, "g.env")))
 })
 
-test("claude-rc-ctl/AC-4: 一覧に名前・状態・作業ディレクトリが1行ずつ表示される", () => {
+test("一覧に名前・状態・作業ディレクトリが1行ずつ表示される", () => {
   const e = makeEnv()
   e.register("one", "/work/one")
   e.register("two", "/work/two")
@@ -60,7 +60,7 @@ test("claude-rc-ctl/AC-4: 一覧に名前・状態・作業ディレクトリが
   )
 })
 
-test("claude-rc-ctl/AC-5: 起動・停止・再起動・状態表示が対象のサービスへ渡される", () => {
+test("起動・停止・再起動・状態表示が対象のサービスへ渡される", () => {
   const e = makeEnv()
   e.register("svc", "/work/svc")
   for (const c of ["start", "stop", "restart", "status"]) {
@@ -73,14 +73,14 @@ test("claude-rc-ctl/AC-5: 起動・停止・再起動・状態表示が対象の
   }
 })
 
-test("claude-rc-ctl/AC-6: 接続を指示すると対象専用の tmux ソケットへ接続する", () => {
+test("接続を指示すると対象専用の tmux ソケットへ接続する", () => {
   const e = makeEnv()
   e.register("svc", "/work/svc")
   e.run(CTL, ["attach", "svc"])
   assert.ok(e.calls().includes("tmux -L claude-rc-svc attach -t svc"))
 })
 
-test("claude-rc-ctl/AC-7: ログ表示で画面出力とジャーナルの両方が表示される", () => {
+test("ログ表示で画面出力とジャーナルの両方が表示される", () => {
   const e = makeEnv()
   e.register("svc", "/work/svc")
   const r = e.run(CTL, ["logs", "svc"])
@@ -94,7 +94,7 @@ test("claude-rc-ctl/AC-7: ログ表示で画面出力とジャーナルの両方
   )
 })
 
-test("claude-rc-ctl/AC-11: 不正な名前・存在しないディレクトリ・登録済みの名前は登録情報を作らずに失敗する", () => {
+test("不正な名前・存在しないディレクトリ・登録済みの名前は登録情報を作らずに失敗する", () => {
   const e = makeEnv()
   const d = proj(e, "delta")
   let r = e.run(CTL, ["add", d, "bad name"])
@@ -117,7 +117,7 @@ test("claude-rc-ctl/AC-11: 不正な名前・存在しないディレクトリ�
   )
 })
 
-test("claude-rc-ctl/AC-12: git でないディレクトリと未信頼のディレクトリに警告が表示される", () => {
+test("git でないディレクトリと未信頼のディレクトリに警告が表示される", () => {
   const e = makeEnv()
   const plain = proj(e, "plain")
   let r = e.run(CTL, ["add", "--spawn", "worktree", plain, "p"])
@@ -139,7 +139,7 @@ test("claude-rc-ctl/AC-12: git でないディレクトリと未信頼のディ�
   assert.doesNotMatch(r.err, /未信頼/)
 })
 
-test("claude-rc-ctl/AC-20: 登録済みが10件のとき一覧表示が3秒以内に終わる", () => {
+test("登録済みが10件のとき一覧表示が3秒以内に終わる", () => {
   const e = makeEnv()
   for (let i = 0; i < 10; i++) e.register(`inst${i}`, `/work/${i}`)
   const r = e.run(CTL, ["list"])
@@ -148,7 +148,7 @@ test("claude-rc-ctl/AC-20: 登録済みが10件のとき一覧表示が3秒以�
   assert.ok(r.ms < 3000, `${r.ms}ms`)
 })
 
-test("claude-rc-ctl/AC-22: 起動方式を省略すると保存されず、指定するとその値が保存される", () => {
+test("起動方式を省略すると保存されず、指定するとその値が保存される", () => {
   const e = makeEnv()
   assert.equal(e.run(CTL, ["add", proj(e, "s1"), "s1"]).status, 0)
   assert.doesNotMatch(
@@ -174,7 +174,7 @@ test("claude-rc-ctl/AC-22: 起動方式を省略すると保存されず、指�
   )
 })
 
-test("claude-rc-ctl/AC-23: 不正な起動方式では登録情報を作らずに失敗する", () => {
+test("不正な起動方式では登録情報を作らずに失敗する", () => {
   const e = makeEnv()
   const r = e.run(CTL, ["add", "--spawn", "session", proj(e, "bad"), "bad"])
   assert.notEqual(r.status, 0)
