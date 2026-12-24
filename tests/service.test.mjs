@@ -39,7 +39,7 @@ const runWith = (extraEnvLines) => {
   }
 }
 
-test("claude-rc-ctl/AC-8: 登録情報に値がないとき same-dir と auto で remote-control が起動される", () => {
+test("登録情報に値がないとき same-dir と auto で remote-control が起動される", () => {
   const { args, dir } = runWith("")
   assert.equal(args[0], dir)
   assert.deepEqual(args.slice(1), [
@@ -53,7 +53,7 @@ test("claude-rc-ctl/AC-8: 登録情報に値がないとき same-dir と auto �
   ])
 })
 
-test("claude-rc-ctl/AC-9: 登録情報の起動方式と権限モードで remote-control が起動される", () => {
+test("登録情報の起動方式と権限モードで remote-control が起動される", () => {
   const { args } = runWith(
     "CLAUDE_RC_SPAWN=same-dir\nCLAUDE_RC_PERMISSION_MODE=plan\n",
   )
@@ -65,16 +65,16 @@ test("claude-rc-ctl/AC-9: 登録情報の起動方式と権限モードで remot
   ])
 })
 
-test("claude-rc-ctl/AC-24: 登録情報に effort がないとき medium で claude が起動される", () => {
+test("登録情報に effort がないとき medium で claude が起動される", () => {
   assert.equal(runWith("").effort, "medium")
 })
 
-test("claude-rc-ctl/AC-25: 登録情報の effort で claude が起動される", () => {
+test("登録情報の effort で claude が起動される", () => {
   for (const v of ["low", "medium", "high", "xhigh", "max"])
     assert.equal(runWith(`CLAUDE_RC_EFFORT=${v}\n`).effort, v)
 })
 
-test("claude-rc-ctl/AC-26: 許可値以外の effort では claude を起動せずに失敗する", () => {
+test("許可値以外の effort では claude を起動せずに失敗する", () => {
   for (const v of ["middle", "HIGH", "0"]) {
     const { e, r } = setup(`CLAUDE_RC_EFFORT=${v}\n`)
     assert.equal(r.status, 1)
@@ -83,7 +83,7 @@ test("claude-rc-ctl/AC-26: 許可値以外の effort では claude を起動せ�
   }
 })
 
-test("claude-rc-ctl/AC-10: サービス定義は tmux の専用ソケット内でセッションを作成して起動する", () => {
+test("サービス定義は tmux の専用ソケット内でセッションを作成して起動する", () => {
   assert.match(
     unit,
     /^ExecStart=\/usr\/bin\/tmux -L claude-rc-%i new-session -d -s %i %h\/\.local\/bin\/claude-rc-run %i$/m,
@@ -91,12 +91,12 @@ test("claude-rc-ctl/AC-10: サービス定義は tmux の専用ソケット内�
   assert.match(unit, /^ExecStop=\/usr\/bin\/tmux -L claude-rc-%i kill-server$/m)
 })
 
-test("claude-rc-ctl/AC-19: サービス定義は常に再起動し、待ち時間が10秒である", () => {
+test("サービス定義は常に再起動し、待ち時間が10秒である", () => {
   assert.match(unit, /^Restart=always$/m)
   assert.match(unit, /^RestartSec=10$/m)
 })
 
-test("claude-rc-ctl/AC-35: 起動ラッパーは起動時のセッションを作らない指定を付けずに remote-control を起動する", () => {
+test("起動ラッパーは起動時のセッションを作らない指定を付けずに remote-control を起動する", () => {
   const { args } = runWith("CLAUDE_RC_SPAWN=worktree\n")
   assert.equal(args[1], "remote-control")
   // 付けると remote-control が環境 ID を記録せず、再起動のたびに新しい環境になってセッションが孤立する
@@ -106,7 +106,7 @@ test("claude-rc-ctl/AC-35: 起動ラッパーは起動時のセッションを�
 const VERSIONS = (e) => join(e.home, ".local", "share", "claude-rc", "versions")
 const launched = (e) => readFileSync(join(e.home, "claude.path"), "utf8").trim()
 
-test("claude-rc-ctl/AC-32: 起動ラッパーは claude を版ごとの置き場所へ固定し、その複製から起動し、元の場所を記録する", () => {
+test("起動ラッパーは claude を版ごとの置き場所へ固定し、その複製から起動し、元の場所を記録する", () => {
   const { e, r } = setup("")
   assert.equal(r.status, 0, r.err)
   const pinned = join(VERSIONS(e), "9.9.9", "claude")
@@ -122,7 +122,7 @@ test("claude-rc-ctl/AC-32: 起動ラッパーは claude を版ごとの置き場
   assert.equal(args[1], "remote-control")
 })
 
-test("claude-rc-ctl/AC-33: npm の claude は node_modules からの相対配置のまま固定され、同じ版の再起動では既存の複製を使う", () => {
+test("npm の claude は node_modules からの相対配置のまま固定され、同じ版の再起動では既存の複製を使う", () => {
   const e = makeEnv()
   const dir = join(e.home, "work")
   mkdirSync(dir)
@@ -160,7 +160,7 @@ test("claude-rc-ctl/AC-33: npm の claude は node_modules からの相対配置
   assert.deepEqual(readdirSync(VERSIONS(e)).sort(), ["9.9.10", "9.9.9"])
 })
 
-test("claude-rc-ctl/AC-34: claude が見つからないときは、remote-control を起動せずに失敗する", () => {
+test("claude が見つからないときは、remote-control を起動せずに失敗する", () => {
   const e = makeEnv()
   unlinkSync(join(e.bin, "claude"))
   const dir = join(e.home, "work")

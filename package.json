@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test \"tests/*.test.mjs\"",
-    "lint:spec": "spec-lint"
+    "test": "node --test \"tests/*.test.mjs\""
   },
   "devDependencies": {
     "prettier": "3.3.3"

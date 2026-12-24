@@ -13,7 +13,7 @@ const setup = () => {
   return { e, ...f, ctl, state }
 }
 
-test("claude-rc-ctl/AC-15: 取得元に新しいコミットがあるとき更新すると導入先がそのコミットになる", () => {
+test("取得元に新しいコミットがあるとき更新すると導入先がそのコミットになる", () => {
   const { e, repo, ctl, state, dir } = setup()
   const next = repo.commit()
   const r = e.run(ctl, ["self", "update"])
@@ -22,7 +22,7 @@ test("claude-rc-ctl/AC-15: 取得元に新しいコミットがあるとき更�
   assert.match(readFileSync(state, "utf8"), new RegExp(`COMMIT='${next}'`))
 })
 
-test("claude-rc-ctl/AC-16: 削除すると本体とサービス定義と版の複製が消え、登録情報は残る", () => {
+test("削除すると本体とサービス定義と版の複製が消え、登録情報は残る", () => {
   const { e, ctl, dir } = setup()
   e.register("keep", "/work/keep")
   const versions = join(e.home, ".local/share/claude-rc/versions")
@@ -40,7 +40,7 @@ test("claude-rc-ctl/AC-16: 削除すると本体とサービス定義と版の�
   assert.ok(!existsSync(versions))
 })
 
-test("claude-rc-ctl/AC-17: パージ付きで削除すると登録情報と設定も消える", () => {
+test("パージ付きで削除すると登録情報と設定も消える", () => {
   const { e, ctl, state } = setup()
   e.register("keep", "/work/keep")
   const r = e.run(ctl, ["self", "uninstall", "--purge"])
@@ -50,7 +50,7 @@ test("claude-rc-ctl/AC-17: パージ付きで削除すると登録情報と設�
   assert.ok(!existsSync(state))
 })
 
-test("claude-rc-ctl/AC-18: 導入情報の表示で導入先・取得元・コミット・更新日時が表示される", () => {
+test("導入情報の表示で導入先・取得元・コミット・更新日時が表示される", () => {
   const { e, repo, ctl, dir } = setup()
   const r = e.run(ctl, ["self", "status"])
   assert.equal(r.status, 0, r.err)
@@ -64,7 +64,7 @@ test("claude-rc-ctl/AC-18: 導入情報の表示で導入先・取得元・コ�
 const head = (e, dir) =>
   e.run("git", ["-C", dir, "rev-parse", "HEAD"]).out.trim()
 
-test("claude-rc-ctl/AC-27: ブランチ名だけを指定して更新すると導入先がそのブランチの先頭になり、以後の更新はそのブランチに追従する", () => {
+test("ブランチ名だけを指定して更新すると導入先がそのブランチの先頭になり、以後の更新はそのブランチに追従する", () => {
   const { e, repo, ctl, state, dir } = setup()
   const onFeat = repo.branch("feat/x")
   const r = e.run(ctl, ["self", "update", "--ref", "feat/x"])
@@ -81,7 +81,7 @@ test("claude-rc-ctl/AC-27: ブランチ名だけを指定して更新すると�
   assert.equal(head(e, dir), next)
 })
 
-test("claude-rc-ctl/AC-28: タグ名だけを指定して更新すると導入先がそのタグの指すコミットになる", () => {
+test("タグ名だけを指定して更新すると導入先がそのタグの指すコミットになる", () => {
   const { e, repo, ctl, state, dir } = setup()
   const tagged = repo.head()
   repo.tag("v1.0.0")
@@ -96,7 +96,7 @@ test("claude-rc-ctl/AC-28: タグ名だけを指定して更新すると導入�
   assert.equal(head(e, dir), tagged)
 })
 
-test("claude-rc-ctl/AC-29: 存在しない名前や曖昧な名前を指定して更新すると導入先と導入情報を変えずに失敗する", () => {
+test("存在しない名前や曖昧な名前を指定して更新すると導入先と導入情報を変えずに失敗する", () => {
   const { e, repo, ctl, state, dir } = setup()
   const before = [head(e, dir), readFileSync(state, "utf8")]
   const bad = e.run(ctl, ["self", "update", "--ref", "nothing"])
@@ -113,7 +113,7 @@ test("claude-rc-ctl/AC-29: 存在しない名前や曖昧な名前を指定し�
   assert.equal(ok.status, 0, ok.err)
 })
 
-test("claude-rc-ctl/AC-31: 一覧の表示を指示すると取得元のブランチとタグの名前が表示される", () => {
+test("一覧の表示を指示すると取得元のブランチとタグの名前が表示される", () => {
   const { e, repo, ctl } = setup()
   repo.branch("feat/x")
   repo.tag("v1.0.0")
@@ -124,7 +124,7 @@ test("claude-rc-ctl/AC-31: 一覧の表示を指示すると取得元のブラ�
   assert.match(r.out, /^tag\tv1\.0\.0$/m)
 })
 
-test("claude-rc-ctl/AC-21: 昇格コマンドが失敗する環境で導入・更新・削除がすべて成功する", () => {
+test("昇格コマンドが失敗する環境で導入・更新・削除がすべて成功する", () => {
   const { e, repo, ctl } = setup()
   repo.commit()
   assert.equal(e.run(ctl, ["self", "update"]).status, 0)

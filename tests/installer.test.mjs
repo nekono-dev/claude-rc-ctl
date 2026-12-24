@@ -33,7 +33,7 @@ const snapshot = (e, dir) => {
   })
 }
 
-test("claude-rc-ctl/AC-13: コマンドとサービス定義が配置され、2回実行しても結果が変わらない", () => {
+test("コマンドとサービス定義が配置され、2回実行しても結果が変わらない", () => {
   const e = makeEnv()
   const { script, res, dir } = installFixture(e)
   assert.equal(res.status, 0, res.err)
@@ -67,7 +67,7 @@ test("claude-rc-ctl/AC-13: コマンドとサービス定義が配置され、2�
   assert.equal(snapshot(e, dir), first)
 })
 
-test("claude-rc-ctl/AC-14: 管理者として実行すると何も変更せずに失敗する", () => {
+test("管理者として実行すると何も変更せずに失敗する", () => {
   const e = makeEnv()
   const repo = makeRepo(e)
   const script = buildInstaller(e, repo)
@@ -78,7 +78,7 @@ test("claude-rc-ctl/AC-14: 管理者として実行すると何も変更せず�
   assert.ok(!existsSync(join(e.home, ".config")))
 })
 
-test("claude-rc-ctl/AC-30: ブランチ名を指定して導入すると導入先がそのブランチの先頭になる", () => {
+test("ブランチ名を指定して導入すると導入先がそのブランチの先頭になる", () => {
   const e = makeEnv()
   const repo = makeRepo(e)
   const onFeat = repo.branch("feat/x")
