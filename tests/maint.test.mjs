@@ -93,7 +93,8 @@ const versionsOf = (e) =>
 
 /**
  * 版を固定したサーバーの実行ファイルと、元の場所（source）を用意する。
- * host が "same" なら元の場所は複製と同じファイル（ハードリンク）、"updated" なら別のファイル（本体が更新された状態）、
+ * host が "same" なら元の場所は複製と同じファイル（ハードリンク）、"updated" なら版の違う別のファイル（本体が更新された状態）、
+ * "reinstalled" なら同じ版の別のファイル（同じ版が置き直された状態）、"broken" なら版を取得できないファイル、
  * "absent" なら存在しないパス（更新の途中）にする。
  */
 function pinServer(e, host) {
@@ -106,10 +107,14 @@ function pinServer(e, host) {
     // サーバーの起動後、削除の前に呼ぶ（複製は makeServer が作る）
     prepare() {
       if (host === "same") linkSync(exe, src)
-      if (host === "updated") {
-        copySh(e, src)
-        const t = new Date(Date.now() - 86_400_000)
-        utimesSync(src, t, t)
+      const body = {
+        updated: "echo '2.0.0 (Claude Code)'",
+        reinstalled: "echo '1.0.0 (Claude Code)'",
+        broken: "exit 1",
+      }[host]
+      if (body) {
+        writeFileSync(src, `#!/bin/sh\n${body}\n`)
+        chmodSync(src, 0o755)
       }
       writeFileSync(join(v, "source"), `${src}\n`)
     },
@@ -137,6 +142,18 @@ function makeProject(e, name, minutes = 1, { reminder } = {}) {
   return dir
 }
 
+/** claude が書く作業状態の記録（sessions/<pid>.json）を作る。procStart を省くと実際の起動時刻にする */
+function writeStatus(e, pid, status, procStart) {
+  const dir = join(e.home, ".claude", "sessions")
+  mkdirSync(dir, { recursive: true })
+  const stat = readFileSync(`/proc/${pid}/stat`, "utf8")
+  const started = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]
+  writeFileSync(
+    join(dir, `${pid}.json`),
+    JSON.stringify({ pid, procStart: procStart ?? started, status }),
+  )
+}
+
 const RESTART = (n) => `systemctl --user restart claude-rc@${n}.service`
 
 /** 1インスタンスに対して maintain を実行し、再起動されたかを返す */
@@ -157,6 +174,9 @@ async function scenario(
     sessions.map((s, i) => ({ dir: dirs[i], busy: s.busy })),
     { stale, exe: pinned?.exe, remove, onStarted: pinned?.prepare },
   )
+  sessions.forEach((s, i) => {
+    if (s.status) writeStatus(e, srv.pids[i], s.status, s.procStart)
+  })
   try {
     const r = e.run(CTL, args, { STUB_PANE_PID_inst: String(srv.pid) })
     return { e, r, srv, restarted: e.calls().includes(RESTART("inst")) }
@@ -249,6 +269,35 @@ test("固定した実行ファイルと元の場所の claude が異なるサー
   assert.equal(same.r.status, 0, same.r.err)
   assert.ok(!same.restarted)
   assert.ok(!(await scenario([], { pin: "absent" })).restarted)
+})
+
+test("同じ版の claude が置き直されただけのサーバーと、元の場所の版を取得できないサーバーは再起動されない", async () => {
+  for (const pin of ["reinstalled", "broken"]) {
+    const { r, restarted } = await scenario([{}], { pin })
+    assert.equal(r.status, 0, r.err)
+    assert.ok(!restarted, pin)
+    assert.equal(r.out, "", "更新がなければ判定を表示しない")
+  }
+})
+
+test("CPU を使っていなくても、作業中と記録されたセッションがあれば再起動されず、待機中か別のプロセスの記録なら再起動される", async () => {
+  const busy = await scenario([{ status: "busy" }, { status: "idle" }], {
+    pin: "updated",
+  })
+  assert.equal(busy.r.status, 0, busy.r.err)
+  assert.ok(!busy.restarted)
+  assert.match(busy.r.out, /判定=保持\(実行中\)/)
+  assert.match(busy.r.err, /再起動を見送る/)
+  const gone = await scenario([{ status: "busy" }], {
+    pin: "same",
+    remove: true,
+  })
+  assert.ok(!gone.restarted, "実行ファイルの消失でも作業を守る")
+  assert.ok(
+    (await scenario([{ status: "idle" }], { pin: "updated" })).restarted,
+  )
+  const reused = { status: "busy", procStart: "1" }
+  assert.ok((await scenario([reused], { pin: "updated" })).restarted)
 })
 
 test("固定した実行ファイルが削除されたサーバーは、警告され、実行中のセッションがなければ再起動され、あれば再起動されない", async () => {
