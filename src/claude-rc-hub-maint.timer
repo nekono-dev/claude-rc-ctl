@@ -1,0 +1,10 @@
+[Unit]
+Description=Claude Remote Control の保守を1日1回行う
+
+[Timer]
+OnCalendar=*-*-* 04:00
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

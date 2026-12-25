@@ -7,6 +7,9 @@
 import glob
 import json
 import os
+from datetime import datetime, timezone
+
+NEVER = datetime.min.replace(tzinfo=timezone.utc)
 
 
 def config_dir():
@@ -52,3 +55,68 @@ def environment_id(directory):
     if started is None or started != str(data.get("procStart")):
         return None
     return data.get("environmentId")
+
+
+def last_interaction(directory):
+    """最後のやり取りの時刻（UTC の datetime）。会話がまだなければ NEVER、読めなければ None。
+
+    ファイルの更新日時は常駐を止めるだけでも変わるため、記録の中の時刻を使う。
+    """
+    _, project = _pointer(directory)
+    if not project:
+        return None
+    latest = NEVER
+    try:
+        for path in glob.glob(os.path.join(glob.escape(project), "*.jsonl")):
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    row = json.loads(line) if line.strip() else {}
+                    if row.get("type") in ("user", "assistant"):
+                        at = datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00"))
+                        latest = max(latest, at)
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return None
+    return latest
+
+
+def _processes():
+    """プロセス番号ごとの（親の番号, 状態）"""
+    found = {}
+    for name in os.listdir("/proc"):
+        if name.isdigit():
+            try:
+                with open(f"/proc/{name}/stat", encoding="utf-8", errors="replace") as f:
+                    state, parent = f.read().rsplit(")", 1)[1].split()[:2]
+                found[int(name)] = (int(parent), state)
+            except (OSError, ValueError, IndexError):
+                pass
+    return found
+
+
+def is_busy(directory):
+    """作業中のセッションがあるか。状態が分からないセッションは、作業中とみなす"""
+    pointer, _ = _pointer(directory)
+    if not environment_id(directory):
+        return pointer is None  # 記録があり、書いた常駐が終わっていれば、作業中のものはない
+    processes = _processes()
+
+    def running(pid):
+        children = [p for p, (parent, _) in processes.items() if parent == pid]
+        return processes[pid][1] == "R" or any(running(p) for p in children)
+
+    for pid in [p for p, (parent, _) in processes.items() if parent == pointer["pid"]]:
+        session = _read_json(os.path.join(config_dir(), "sessions", f"{pid}.json")) or {}
+        if str(session.get("procStart")) != _started_at(pid) or session.get("status") != "idle" or running(pid):
+            return True
+        if _has_reminder(session.get("cwd")):
+            return True
+    return False
+
+
+def _has_reminder(cwd):
+    """時刻を待つ予定があるか。再起動すると、次に話しかけるまで実行されなくなる"""
+    path = os.path.join(cwd or "", ".claude", "scheduled_tasks.json")
+    if not cwd or not os.path.exists(path):
+        return False
+    tasks = (_read_json(path) or {}).get("tasks")
+    return not isinstance(tasks, list) or bool(tasks)

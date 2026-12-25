@@ -39,7 +39,9 @@ case "$*" in
 esac`,
   // enable --now で、今動いているプロセス（$HUB_PID）の接続先の記録を作る。$HOME/fail の回数だけ失敗する
   systemctl: `${LOG}
-case "$*" in *"enable --now"*)
+case "$*" in
+*"disable --now"*|*restart*) case "$*" in *"\${STUB_FAIL_UNIT:-NONE}"*) echo "操作失敗" >&2; exit 1 ;; esac ;;
+*"enable --now"*)
   n=$(cat "$HOME/fail" 2>/dev/null || echo 0)
   if [ "$n" -gt 0 ]; then echo $((n-1)) > "$HOME/fail"; echo "起動失敗" >&2; exit 1; fi
   [ -z "\${HUB_POINTER_DIR:-}" ] || "$HOME/bin/write-pointer" "$HUB_POINTER_DIR" "$HUB_PID" ;;
@@ -52,6 +54,10 @@ print(json.dumps({"environmentId": "env_new", "dir": sys.argv[1], "pid": int(sys
 P`,
   // 判定の答えを $HOME/answer から返す。標準入力は $HOME/claude.stdin に残す
   claude: `${LOG}
+case "$1" in
+  --version) cat "$HOME/version" 2>/dev/null; exit 0 ;;
+  update) [ ! -e "$HOME/update-fails" ] || exit 1; echo "2.0.0 (Claude Code)" > "$HOME/version"; exit 0 ;;
+esac
 cat > "$HOME/claude.stdin"
 [ ! -e "$HOME/answer" ] || cat "$HOME/answer"`,
 }

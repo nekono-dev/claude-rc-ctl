@@ -36,7 +36,11 @@ test("handoff: 依頼文・モデル・接続先・会話記録を埋めた手�
   assert.ok(a.prompt.startsWith(prompt + "\n\n"))
   assert.ok(a.prompt.includes(T))
   assert.match(steps, /4\. mcp__claude-code-remote__archive_session/)
-  assert.match(steps, /「\+」で直接始められます/)
+  assert.match(
+    a.prompt,
+    /「\+」で直接始められます/,
+    "案内は引き継ぎ先から伝える",
+  )
 })
 
 test("handoff: 常駐ディレクトリそのものと配下の外では、何も出さず何も起動しない", async () => {
@@ -51,7 +55,7 @@ test("handoff: 長い依頼文は冒頭だけを載せ、会話記録を読ま�
   h.answer()
   const steps = await handoff(h, h.proj, "あ".repeat(9000))
   assert.ok(steps.length < 5000)
-  assert.match(args(steps).prompt, /全文は元の会話記録/)
+  assert.match(args(steps).prompt, /全文は会話記録/)
 })
 
 test("handoff: 常駐を用意できなければ理由を渡し、作成もアーカイブもさせない", async () => {
@@ -70,4 +74,19 @@ test("handoff: 入力や設定が壊れていても、依頼に取り組ませ�
   )
   const r = await h.run(["handoff"], { input: "{" })
   assert.match(r.out, /準備に失敗した/)
+})
+
+test("handoff: 外した常駐の案内は、成功した引き継ぎで一度だけ伝える", async () => {
+  const h = makeHub()
+  h.answer()
+  mkdirSync(join(h.home, ".local/state/claude-rc-hub"), { recursive: true })
+  h.write(".local/state/claude-rc-hub/expired", "skyshare\n")
+  h.write("fail", "9")
+  assert.match(await handoff(h, h.proj, "依頼"), /準備に失敗した/)
+  h.write("fail", "0")
+  assert.match(
+    args(await handoff(h, h.proj, "依頼")).prompt,
+    /「skyshare」は30日間使われていないため/,
+  )
+  assert.doesNotMatch(args(await handoff(h, h.proj, "依頼")).prompt, /skyshare/)
 })
