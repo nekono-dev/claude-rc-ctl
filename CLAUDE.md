@@ -41,12 +41,13 @@ Write documents, comments, and messages in Japanese. This file and `AGENTS.md` a
 
 ## Where things are written
 
-| Document               | Content                                    |
-| ---------------------- | ------------------------------------------ |
-| `README.md`            | Introduction for users                     |
-| `docs/usage.md`        | Installation and operation                 |
-| `docs/architecture.md` | Structure, mechanisms, and design reasons  |
-| `docs/development.md`  | Setup, commands, tests, and conventions    |
-| `docs/spec.md`         | What to build and how completion is judged |
-| `docs/progress.md`     | Current state, next steps, and open issues |
-| `docs/intent/`         | Confirmed intent behind the work           |
+| Document               | Content                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------- |
+| `README.md`            | Introduction for users                                                          |
+| `docs/usage.md`        | Installation and operation                                                      |
+| `docs/architecture.md` | Structure, mechanisms, and design reasons                                       |
+| `docs/development.md`  | Setup, commands, tests, and conventions                                         |
+| `docs/spec.md`         | What to build and how completion is judged                                      |
+| `docs/plan.md`         | Implementation plan (use this instead of `tasks/plan.md`)                       |
+| `docs/progress.md`     | Current state, task list, and open issues (use this instead of `tasks/todo.md`) |
+| `docs/intent/`         | Confirmed intent behind the work                                                |
