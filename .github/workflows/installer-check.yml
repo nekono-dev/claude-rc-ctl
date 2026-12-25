@@ -1,5 +1,5 @@
 # 責務: インストーラの頒布（release-installer.yml）の前に通す、このプロジェクト固有の検査。失敗すると install.sh は生成・頒布されない。
-#   - src のシェルの構文・shellcheck、テスト（node --test）
+#   - 固有のシェルの構文・shellcheck、Python の構文、テスト（node --test）
 name: installer-check
 
 on:
@@ -18,8 +18,11 @@ jobs:
 
       - name: シェルの検査（構文・shellcheck）
         run: |
-          for f in src/claude-rc-ctl src/claude-rc-run; do bash -n "$f"; done
-          shellcheck -S warning src/claude-rc-ctl src/claude-rc-run
+          sh -n installer/app.sh
+          shellcheck -S warning installer/app.sh
+
+      - name: Python の構文の検査
+        run: python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' src/claude-rc-hub src/claude_internal.py
 
       - uses: actions/setup-node@v7
         with:

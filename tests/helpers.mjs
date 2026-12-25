@@ -1,4 +1,4 @@
-// テスト用の擬似コマンドと実行補助。systemd・tmux・claude を実機なしで検証する。
+// テスト用の擬似コマンドと実行補助。インストーラを実機なしで検証する。
 import { spawnSync } from "node:child_process"
 import {
   chmodSync,
@@ -15,33 +15,24 @@ import { fileURLToPath } from "node:url"
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
+const LOG = `echo "$(basename "$0") $*" >> "$HOME/calls.log"`
+
 const STUBS = {
-  // 呼び出しを $HOME/calls.log へ記録する。tmux の capture-pane は STUB_PANE_<名前> があればその内容を返す。is-active は STUB_INACTIVE で指定した名前以外 active を返す
-  systemctl: `echo "systemctl $*" >> "$HOME/calls.log"
-case "$*" in *is-active*)
-  case "$*" in *"claude-rc@\${STUB_INACTIVE:-NONE}.service"*) echo inactive; exit 3 ;; esac
-  echo active ;;
-esac
-exit 0`,
-  tmux: `echo "tmux $*" >> "$HOME/calls.log"
+  // STUB_FAIL に含まれる操作は失敗する。enable は本物と同じ場所にリンクを置く。is-active は受付のリンクの有無で答える
+  systemctl: `${LOG}
+W="$HOME/.config/systemd/user/default.target.wants"
+[ -z "\${STUB_FAIL:-}" ] || case "$*" in *"$STUB_FAIL"*) exit 1 ;; esac
 case "$*" in
-  *capture-pane*) eval "n=\\\${$#}"; printenv "STUB_PANE_$n" || echo PANE_OUTPUT ;;
-  *display-message*) printenv "STUB_PANE_PID_$6" ;;
+  *"enable --now claude-rc-hub.service") mkdir -p "$W"; : > "$W/claude-rc-hub.service" ;;
+  *is-active*) [ -e "$W/claude-rc-hub.service" ] || exit 3 ;;
 esac
 exit 0`,
-  journalctl: `echo "journalctl $*" >> "$HOME/calls.log"
-echo JOURNAL_OUTPUT`,
-  loginctl: `echo yes`,
+  tmux: LOG,
+  claude: LOG,
+  loginctl: `echo "\${STUB_LINGER:-yes}"`,
   // 昇格コマンドは失敗させ、呼ばれたことを記録する
-  sudo: `echo "sudo $*" >> "$HOME/calls.log"
+  sudo: `${LOG}
 exit 99`,
-  // --version は STUB_CLAUDE_VERSION（既定 9.9.9）を返す。それ以外は引数と effort と、起動された実行ファイルのパスを記録する
-  claude: `if [ "\${1:-}" = --version ]; then echo "\${STUB_CLAUDE_VERSION:-9.9.9} (Claude Code)"; exit 0; fi
-{ pwd; for a in "$@"; do echo "$a"; done; } > "$HOME/claude.args"
-echo "$CLAUDE_CODE_EFFORT_LEVEL" > "$HOME/claude.effort"
-echo "$0" > "$HOME/claude.path"`,
-  // 待ち時間を省き、呼び出しだけを記録する
-  sleep: `echo "sleep $*" >> "$HOME/calls.log"`,
   // STUB_UID が設定されていれば id -u の結果を差し替える
   id: `if [ "\${1:-}" = "-u" ] && [ -n "\${STUB_UID:-}" ]; then echo "$STUB_UID"; exit 0; fi
 exec /usr/bin/id "$@"`,
@@ -84,16 +75,18 @@ export function makeEnv() {
       ? readFileSync(f, "utf8").split("\n").filter(Boolean)
       : []
   }
-  const confDir = join(home, ".config", "claude-rc")
-  const register = (name, dir) => {
-    mkdirSync(confDir, { recursive: true })
-    writeFileSync(join(confDir, `${name}.env`), `CLAUDE_RC_DIR=${dir}\n`)
-  }
-  return { home, bin, env, run, calls, confDir, register }
+  const root = join(home, "my git")
+  mkdirSync(root)
+  return { home, bin, root, env, run, calls }
 }
 
-export const CTL = join(ROOT, "src", "claude-rc-ctl")
-export const RUN = join(ROOT, "src", "claude-rc-run")
+/** 常駐ディレクトリの指定と、信頼への同意 */
+export const agree = (e, dir = e.root) => [
+  "--set",
+  `CLAUDE_RC_HUB_ROOT=${dir}`,
+  "--set",
+  `CLAUDE_RC_HUB_TRUST=${dir}`,
+]
 
 /** 取得元となる一時 git リポジトリ（src と installer のコピー）を作る */
 export function makeRepo(e) {
@@ -137,7 +130,7 @@ export function buildInstaller(e, repo, ref = "refs/heads/main") {
 }
 
 /** 取得元・install.sh を用意して install を実行する */
-export function installFixture(e, extra = {}, installArgs = []) {
+export function installFixture(e, extra = {}, installArgs = agree(e)) {
   const repo = makeRepo(e)
   const script = buildInstaller(e, repo)
   const res = e.run("sh", [script, "install", ...installArgs], extra)
@@ -145,6 +138,6 @@ export function installFixture(e, extra = {}, installArgs = []) {
     repo,
     script,
     res,
-    dir: join(e.home, ".local", "share", "claude-rc-ctl"),
+    dir: join(e.home, ".local", "share", "claude-rc-hub"),
   }
 }
