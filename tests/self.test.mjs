@@ -32,6 +32,7 @@ const placed = (e) =>
     ".config/systemd/user/claude-rc-hub-maint.timer",
     ".config/systemd/user/default.target.wants/claude-rc-hub.service",
     ".config/systemd/user/default.target.wants/claude-rc-hub@x.service",
+    ".local/share/systemd/timers/stamp-claude-rc-hub-maint.timer",
   ].filter((f) => existsSync(join(e.home, f)))
 
 /** 専用の常駐・会話記録・状態の記録がある状態にする */
@@ -39,6 +40,9 @@ const used = (e) => {
   const wants = join(e.home, ".config/systemd/user/default.target.wants")
   writeFileSync(join(wants, "claude-rc-hub@x.service"), "")
   writeFileSync(join(wants, "other.service"), "")
+  const timers = join(e.home, ".local/share/systemd/timers")
+  mkdirSync(timers, { recursive: true })
+  writeFileSync(join(timers, "stamp-claude-rc-hub-maint.timer"), "")
   mkdirSync(join(e.home, ".claude/projects/p"), { recursive: true })
   writeFileSync(join(e.home, ".claude/projects/p/s.jsonl"), "{}")
   mkdirSync(join(e.home, ".local/state/claude-rc-hub"), { recursive: true })
@@ -47,7 +51,7 @@ const used = (e) => {
 test("削除すると本体・サービス・タイマーが消え、設定と会話記録は残る", () => {
   const { e, ctl, dir } = setup()
   used(e)
-  assert.equal(placed(e).length, 7)
+  assert.equal(placed(e).length, 8)
   const r = e.run(ctl, ["uninstall"])
   assert.equal(r.status, 0, r.err)
   assert.deepEqual(placed(e), [])

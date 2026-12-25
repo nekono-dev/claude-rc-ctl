@@ -91,6 +91,8 @@ app_uninstall() {
   systemctl --user stop claude-rc-hub-maint.service claude-rc-hub.service 'claude-rc-hub@*.service' 2>/dev/null || true
   rm -f "${WANTS_DIR:?}/claude-rc-hub.service" "${WANTS_DIR:?}"/claude-rc-hub@*.service
   for _u in $UNITS; do rm -f "${UNIT_DIR:?}/${_u:?}"; done
+  # systemd が残す、最後に実行した時刻の記録
+  rm -f "${HOME:?}/.local/share/systemd/timers/stamp-claude-rc-hub-maint.timer"
   systemctl --user daemon-reload 2>/dev/null || true
 }
 
