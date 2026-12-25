@@ -1,0 +1,52 @@
+# CLAUDE.md
+
+How to work in this repository. Do not record progress, development notes, or architecture here.
+
+## Before you start
+
+1. Check that the skills below are available. If any are missing, stop and guide the user through the installation.
+2. Read `docs/progress.md` for the current state and the next step.
+3. Read `docs/spec.md` before changing behavior.
+
+## Required skills
+
+Development here relies on [agent-skills](https://github.com/addyosmani/agent-skills). In Claude Code, ask the user to run:
+
+```
+/plugin marketplace add addyosmani/agent-skills
+/plugin install agent-skills@addy-agent-skills
+```
+
+For other agents: `npx skills add addyosmani/agent-skills`
+
+| Skill                         | Use it for                                |
+| ----------------------------- | ----------------------------------------- |
+| `interview-me`                | Clarifying an underspecified request      |
+| `spec-driven-development`     | Writing or changing the spec              |
+| `planning-and-task-breakdown` | Turning an approved spec into tasks       |
+| `incremental-implementation`  | Implementing one verified slice at a time |
+| `test-driven-development`     | Adding or changing behavior               |
+| `documentation-and-adrs`      | Keeping documents in step with the code   |
+
+`bmw-workflow` (branches and PRs) is bundled in this repository. Changing the shared part of the installer also needs the `bootstrap-ci-builder` plugin from the `nekono-dev/claude-plugins` marketplace.
+
+## Workflow
+
+1. Clarify → spec → plan → implement. Get the user's approval before moving from one phase to the next.
+2. Make changes on a branch, following `bmw-workflow`. Never commit to `main`.
+3. Resolve unknowns by testing or asking, not by guessing.
+4. Update the matching document in the same change, then update `docs/progress.md`.
+
+Write documents, comments, and messages in Japanese. This file and `AGENTS.md` are in English.
+
+## Where things are written
+
+| Document               | Content                                    |
+| ---------------------- | ------------------------------------------ |
+| `README.md`            | Introduction for users                     |
+| `docs/usage.md`        | Installation and operation                 |
+| `docs/architecture.md` | Structure, mechanisms, and design reasons  |
+| `docs/development.md`  | Setup, commands, tests, and conventions    |
+| `docs/spec.md`         | What to build and how completion is judged |
+| `docs/progress.md`     | Current state, next steps, and open issues |
+| `docs/intent/`         | Confirmed intent behind the work           |
