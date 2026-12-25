@@ -1,0 +1,16 @@
+# フォルダごとの専用の常駐。名前はフォルダのパスを systemd-escape --path で変換したもの
+[Unit]
+Description=Claude Remote Control (%f)
+ConditionPathIsDirectory=%f
+
+[Service]
+Type=forking
+ExecStart=%h/.local/share/claude-rc-hub/src/claude-rc-hub start "%f"
+ExecStop=%h/.local/share/claude-rc-hub/src/claude-rc-hub stop "%f"
+TimeoutStartSec=60
+TimeoutStopSec=30
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

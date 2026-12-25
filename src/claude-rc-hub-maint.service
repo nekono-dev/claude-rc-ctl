@@ -1,0 +1,6 @@
+[Unit]
+Description=Claude Remote Control の保守（更新・再起動・使わない常駐の取り外し）
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/claude-rc-hub/src/claude-rc-hub maintain

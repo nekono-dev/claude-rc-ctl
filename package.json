@@ -1,5 +1,5 @@
 {
-  "name": "claude-rc-ctl",
+  "name": "claude-rc-hub",
   "private": true,
   "type": "module",
   "scripts": {

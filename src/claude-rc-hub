@@ -1,0 +1,456 @@
+#!/usr/bin/env python3
+"""受付と専用の常駐を動かす。systemd とフックから呼ばれ、利用者が直接使うものではない。
+
+  start <フォルダ>    常駐を tmux の中で起動し、つながるまで待つ（systemd から）
+  reception start     常駐ディレクトリで、引き継ぎのフックを付けた受付を起動する（systemd から）
+  reception stop      受付を止める（systemd から）
+  stop <フォルダ>     常駐に終了を伝え、終わるまで待つ（systemd から）
+  ensure <フォルダ>   専用の常駐を用意し、接続先を表示する
+  judge               標準入力の依頼文を読み、任せるモデルを表示する
+  maintain            Claude を更新し、使われない常駐を外し、古い版の常駐を再起動する（1日1回）
+  handoff             受付のフック。標準入力の依頼を、専用の常駐へ引き継ぐ手順を返す
+"""
+
+import concurrent.futures
+import hashlib
+import json
+import os
+import pwd
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+
+sys.dont_write_bytecode = True  # 取得先のフォルダに余分なファイルを作らない
+import claude_internal  # noqa: E402
+
+APP = "claude-rc-hub"
+CONFIG = os.path.expanduser(f"~/.config/{APP}/{APP}.env")
+STATE = os.path.expanduser(f"~/.local/state/{APP}")
+START_TIMEOUT = 45
+STOP_TIMEOUT = 20
+ENSURE_TRIES = 3
+JUDGE_TIMEOUT = 25
+UPDATE_TIMEOUT = 600
+KEEP_DAYS = 30
+WANTS = os.path.expanduser("~/.config/systemd/user/default.target.wants")
+# 依頼文がこれより長いと、フックの出力が途中で切られるおそれがあるため、会話記録を読ませる
+MAX_PROMPT = 4000
+
+# 難易度を決める確認項目。1つでも当てはまれば Opus に任せる
+QUESTIONS = {
+    "cause_unknown": "不具合や遅さなどの原因がまだ分かっておらず、調査が必要",
+    "design_decision": "構成・方式・移行手順を新しく決める必要がある。既存の作りにならって足すだけなら false",
+    "risky_area": "同時実行の競合、認証方式、データ移行、データ消失のいずれかに関わる",
+    "vague_goal": "何をすれば完了かが依頼文から読み取れない",
+}
+
+
+class HubError(Exception):
+    """利用者に理由をそのまま伝えられる失敗"""
+
+
+def config(key):
+    """インストーラが書いた設定（KEY='値'）を読む。シェルとしては実行しない"""
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith(key + "="):
+                    return "".join(shlex.split(line.split("=", 1)[1]))
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def hub_root():
+    root = config("CLAUDE_RC_HUB_ROOT")
+    if not root or not os.path.isdir(root):
+        raise HubError(f"常駐ディレクトリがありません: {root or '（未設定）'}")
+    return os.path.realpath(root)
+
+
+def is_under_root(directory):
+    """常駐ディレクトリの配下か（そのものは含まない）。リンクは実体の場所で判断する"""
+    root, real = hub_root(), os.path.realpath(directory)
+    return real != root and os.path.commonpath([root, real]) == root
+
+
+def run(*args, **kw):
+    return subprocess.run(args, capture_output=True, text=True, **kw)
+
+
+# --- 常駐の起動 -------------------------------------------------------------
+
+
+def user_path():
+    """利用者のシェルの PATH。nvm などは対話用の設定で PATH を足すため、対話として起動して読む"""
+    shell = pwd.getpwuid(os.getuid()).pw_shell or "/bin/sh"
+    try:
+        out = run(shell, "-ic", 'printf "\\n@@%s@@\\n" "$PATH"', stdin=subprocess.DEVNULL, timeout=15).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
+    found = re.search(r"^@@(.+)@@$", out, re.M)
+    return found.group(1) if found else os.environ.get("PATH", os.defpath)
+
+
+def claude_env():
+    """claude の場所と、それを動かす環境変数を返す"""
+    path = user_path()
+    claude = shutil.which("claude", path=path)
+    if not claude:
+        claude = config("CLAUDE_RC_HUB_CLAUDE")  # 導入時に記録した場所
+        if not (claude and os.access(claude, os.X_OK)):
+            raise HubError("claude が見つかりません")
+        path = os.path.dirname(claude) + ":" + path
+    return claude, {**os.environ, "PATH": path}
+
+
+def socket_name(directory):
+    # tmux の接続口はパスの長さに上限があるため、フォルダのパスを短くした名前にする
+    return f"{APP}-{hashlib.sha256(directory.encode()).hexdigest()[:12]}"
+
+
+def tmux_command(directory):
+    # 利用者の tmux の設定は読まない（起動時の復元などが混ざるのを防ぐ）
+    return ["tmux", "-f", "/dev/null", "-L", socket_name(directory)]
+
+
+def start(directory):
+    """専用の常駐を起動する"""
+    real = os.path.realpath(directory)
+    if not is_under_root(real):
+        raise HubError(f"常駐ディレクトリの配下ではありません: {directory}")
+    if not os.path.isdir(real):
+        raise HubError(f"フォルダがありません: {directory}")
+    launch(real)
+
+
+def launch(real, *options):
+    """常駐を起動し、つながるまで待つ。信頼確認が出たら「Yes」を選ぶ"""
+    claude, env = claude_env()
+    tmux = tmux_command(real)
+    command = [claude, "remote-control", "--spawn", "same-dir", "--permission-mode", "auto", *options]
+    made = run(*tmux, "new-session", "-d", "-s", "main", "-x", "200", "-y", "50", "-c", real, shlex.join(command), env=env)
+    if made.returncode:
+        raise HubError(f"tmux を起動できません: {made.stderr.strip()}")
+    try:
+        wait_connected(tmux)
+    except HubError:
+        run(*tmux, "kill-server")
+        raise
+    write_state(version_file(real), claude_version(claude, env))
+
+
+def claude_version(claude, env):
+    return run(claude, "--version", env=env).stdout.strip()
+
+
+def version_file(directory):
+    """常駐を起動したときの版の記録。更新のあと、古い版で動いている常駐を見分けるために使う"""
+    return "version-" + socket_name(directory)
+
+
+def read_state(name):
+    try:
+        with open(os.path.join(STATE, name), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def write_state(name, text):
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    path = os.path.join(STATE, name)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return path
+
+
+def reception(action):
+    root = hub_root()
+    if action == "start":
+        launch(root, "--settings", write_reception_settings())
+    elif action == "stop":
+        stop(root)
+    else:
+        raise HubError(f"不明な操作です: {action}")
+
+
+def write_reception_settings():
+    """受付だけに読ませる設定。利用者全体の設定には書かないので、ほかのセッションではフックが動かない"""
+    command = f"{shlex.quote(os.path.realpath(__file__))} handoff"
+    hook = {"type": "command", "command": command, "timeout": 60, "statusMessage": "専用の常駐を用意しています"}
+    settings = {"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}
+    return write_state("reception.json", json.dumps(settings, ensure_ascii=False, indent=2))
+
+
+def stop(directory):
+    """常駐だけに終了を伝えて待つ。
+
+    systemd に任せると tmux も同時に止まり、常駐は接続の終了を知らせる前に打ち切られる。
+    すると次の起動が「既に動いている」と拒否される。
+    """
+    shown = run(*tmux_command(os.path.realpath(directory)), "display-message", "-p", "-t", "main", "#{pane_pid}")
+    if shown.returncode or not shown.stdout.strip().isdigit():
+        return
+    pid, deadline = int(shown.stdout), time.monotonic() + STOP_TIMEOUT
+    try:
+        os.kill(pid, signal.SIGTERM)
+        while time.monotonic() < deadline:
+            time.sleep(0.1)
+            os.kill(pid, 0)
+    except ProcessLookupError:
+        pass
+
+
+def wait_connected(tmux):
+    screen, deadline = "", time.monotonic() + START_TIMEOUT
+    while time.monotonic() < deadline:
+        shown = run(*tmux, "capture-pane", "-p", "-t", "main")
+        if shown.returncode:
+            raise HubError("常駐がすぐに終了しました: " + last_lines(screen))
+        screen = shown.stdout
+        if "Trust this folder?" in screen and not re.search(r"Trust this folder\? (Yes|No)", screen):
+            answer_trust(tmux, screen)
+        elif re.search(r"\bConnected\b", screen):
+            return
+        time.sleep(0.2)
+    raise HubError("常駐が時間内につながりませんでした: " + last_lines(screen))
+
+
+def answer_trust(tmux, screen):
+    """選択の印が「Yes」にあるときだけ確定する。画面の形が変わっていたら、時間切れで失敗させる"""
+    if re.search(r"^\s*❯\s*Yes, I trust", screen, re.M):
+        run(*tmux, "send-keys", "-t", "main", "Enter")
+    elif re.search(r"^\s*❯\s*No", screen, re.M) and re.search(r"^\s*Yes, I trust", screen, re.M):
+        run(*tmux, "send-keys", "-t", "main", "Down")
+
+
+def last_lines(screen):
+    return " / ".join([line.strip() for line in screen.splitlines() if line.strip()][-3:]) or "（出力なし）"
+
+
+# --- 専用の常駐の用意 -------------------------------------------------------
+
+
+def unit_name(directory):
+    return f"{APP}@{run('systemd-escape', '--path', directory, check=True).stdout.strip()}.service"
+
+
+def ensure(directory):
+    """専用の常駐がなければ作り、接続先を返す。二重の起動は systemd が防ぐ"""
+    real = os.path.realpath(directory)
+    if not is_under_root(real):
+        raise HubError(f"常駐ディレクトリの配下ではありません: {directory}")
+    reason = ""
+    for attempt in range(ENSURE_TRIES):
+        # Claude の更新中は起動に失敗することがあるため、少し待って試し直す
+        if attempt:
+            time.sleep(2)
+        started = run("systemctl", "--user", "enable", "--now", unit_name(real))
+        if started.returncode:
+            reason = started.stderr.strip()
+            continue
+        for _ in range(25):
+            env_id = claude_internal.environment_id(real)
+            if env_id:
+                return env_id
+            time.sleep(0.2)
+        reason = "接続先を確認できません"
+    raise HubError(f"専用の常駐を用意できませんでした（{real}）: {reason}")
+
+
+# --- 引き継ぎ ---------------------------------------------------------------
+
+
+def choose_model(answers):
+    """4項目の答えからモデルを選ぶ。答えがそろわないときは、難しい依頼を取りこぼさないよう Opus にする"""
+    if not isinstance(answers, dict) or set(answers) != set(QUESTIONS):
+        return "opus"
+    return "sonnet" if all(v is False for v in answers.values()) else "opus"
+
+
+def judge(prompt):
+    """固定の Sonnet に確認項目を答えさせる。利用者の設定やフックは読ませない"""
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(QUESTIONS),
+        "properties": {k: {"type": "boolean", "description": v} for k, v in QUESTIONS.items()},
+    }
+    try:
+        claude, env = claude_env()
+        out = run(
+            claude, "-p", "--model", "sonnet", "--safe-mode", "--tools", "", "--no-session-persistence",
+            "--system-prompt", "あなたは依頼の分類係。依頼には取り組まず、各項目を依頼文だけから真偽で答える。",
+            "--output-format", "json", "--json-schema", json.dumps(schema, ensure_ascii=False),
+            input=f"<依頼文>{prompt}</依頼文>", env=env, cwd="/", timeout=JUDGE_TIMEOUT,
+        ).stdout  # fmt: skip
+        return choose_model(json.loads(out)["structured_output"])
+    except (HubError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return "opus"
+
+
+def handoff_prompt(prompt, transcript, notices):
+    """引き継ぎ先への依頼文。受付はすぐアーカイブされるので、利用者への案内は引き継ぎ先から伝えさせる"""
+    note = f"受付からの引き継ぎ。元の会話記録: {transcript}"
+    if len(prompt) > MAX_PROMPT:
+        prompt = prompt[:500] + "…"
+        note += "\n依頼文が長いため冒頭だけを載せた。全文は会話記録にある、利用者の最後の発言を読むこと。"
+    listed = "\n".join(f"- {n}" for n in notices)
+    return f"{prompt}\n\n（{note}\n最初の返答の最後に、次の案内をそのまま書くこと。\n{listed}）"
+
+
+def handoff_notices(name):
+    notices = [f"次からは、サイドバーの「{name}」の「+」で直接始められます。"]
+    for gone in read_state("expired").splitlines():
+        notices.append(f"「{gone}」は{KEEP_DAYS}日間使われていないため、常駐から外しました。不要なセッションはアプリからアーカイブしてください。")
+    return notices
+
+
+def handoff_steps(event):
+    """受付のセッションに渡す手順。判断が要らないよう、値をすべて埋めておく"""
+    cwd, prompt = event["cwd"], event["prompt"]
+    if not is_under_root(cwd):
+        return None
+    name = os.path.basename(os.path.realpath(cwd))
+    notices = handoff_notices(name)
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        env_id, model = pool.submit(ensure, cwd), pool.submit(judge, prompt)
+        args = {
+            "environment_id": env_id.result(),
+            "model": model.result(),
+            "title": (prompt.strip().splitlines() or ["引き継ぎ"])[0][:40],
+            "prompt": handoff_prompt(prompt, event["transcript_path"], notices),
+        }
+    write_state("expired", "")
+    return (
+        "このフォルダへの依頼は、専用の常駐へ引き継ぐ。依頼そのものには取り組まず、次の手順だけを順に行う。\n"
+        f"1. mcp__claude-code-remote__create_session を、次の引数のまま呼ぶ: {json.dumps(args, ensure_ascii=False)}\n"
+        f"2. 成功したら、「{name}」の専用セッションへ引き継いだことを1文で書く。\n"
+        "3. mcp__claude-code-remote__get_session を引数なしで呼び、自分の id を得る。\n"
+        "4. mcp__claude-code-remote__archive_session で、その id をアーカイブする。\n"
+        "1 が失敗したり拒否されたりしたら、2 以降は行わず、理由を利用者に伝えて終わる。"
+    )
+
+
+def handoff():
+    try:
+        steps = handoff_steps(json.load(sys.stdin))
+    except Exception as e:  # どんな失敗でも、受付が依頼を黙って処理しないようにする
+        steps = (
+            "このフォルダへの依頼は専用の常駐へ引き継ぐ決まりだが、準備に失敗した。依頼には取り組まず、"
+            f"セッションの作成もアーカイブもせず、次の理由を利用者に伝えて終わる: {e or type(e).__name__}"
+        )
+    if steps:
+        output = {"hookEventName": "UserPromptSubmit", "additionalContext": steps}
+        print(json.dumps({"hookSpecificOutput": output}, ensure_ascii=False))
+
+
+# --- 保守 -------------------------------------------------------------------
+
+
+def dedicated_units():
+    """有効になっている専用の常駐の（サービス名, フォルダ）。
+
+    systemctl の一覧には、ひな形から作ったサービスが載らない。enable が置くリンクを登録簿として読む。
+    """
+    try:
+        names = sorted(os.listdir(WANTS))
+    except FileNotFoundError:
+        return
+    for unit in names:
+        if unit.startswith(f"{APP}@") and unit.endswith(".service"):
+            instance = unit[len(APP) + 1 : -len(".service")]
+            yield unit, run("systemd-escape", "--unescape", "--path", instance, check=True).stdout.rstrip("\n")
+
+
+def is_expired(unit, directory):
+    """最後のやり取りも、常駐にした日も、期限より前か。分からないときは外さない"""
+    last = claude_internal.last_interaction(directory)
+    try:
+        enabled = os.lstat(os.path.join(WANTS, unit)).st_mtime
+    except OSError:
+        return False
+    if last is None or claude_internal.is_busy(directory):
+        return False
+    used = max(last, datetime.fromtimestamp(enabled, timezone.utc))
+    return used < datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)
+
+
+def expire(unit, directory):
+    done = run("systemctl", "--user", "disable", "--now", unit)
+    if done.returncode:
+        raise HubError(f"常駐を外せません: {done.stderr.strip()}")
+    write_state("expired", read_state("expired") + os.path.basename(directory) + "\n")
+    print(f"{directory}: {KEEP_DAYS}日間使われていないため、常駐から外した")
+
+
+def restart_if_old(unit, directory, version):
+    started = read_state(version_file(directory)).strip()
+    if not started or not version or started == version:
+        return
+    if claude_internal.is_busy(directory):
+        print(f"{directory}: 作業中のセッションがあるため、再起動を次回に見送る")
+        return
+    done = run("systemctl", "--user", "restart", unit)
+    if done.returncode:
+        raise HubError(f"再起動できません: {done.stderr.strip()}")
+    print(f"{directory}: 新しい版で再起動した（{started} → {version}）")
+
+
+def maintain():
+    claude, env = claude_env()
+    failed = False
+    try:
+        updated = run(claude, "update", env=env, stdin=subprocess.DEVNULL, timeout=UPDATE_TIMEOUT)
+        failed = updated.returncode != 0
+    except subprocess.TimeoutExpired:
+        failed = True
+    if failed:
+        print("Claude を更新できませんでした。今の版のまま続ける", file=sys.stderr)
+    claude, env = claude_env()  # 更新で場所が変わることがある
+    version = claude_version(claude, env)
+    for unit, directory in [*dedicated_units(), (f"{APP}.service", hub_root())]:
+        try:
+            if "@" in unit and is_expired(unit, directory):
+                expire(unit, directory)
+            else:
+                restart_if_old(unit, directory, version)
+        except Exception as e:  # 1件の失敗で、ほかの常駐の保守を止めない
+            failed = True
+            print(f"{directory}: {e or type(e).__name__}", file=sys.stderr)
+    if failed:
+        raise HubError("保守の一部に失敗しました")
+
+
+COMMANDS = {
+    "start": lambda a: start(a[0]),
+    "reception": lambda a: reception(a[0]),
+    "stop": lambda a: stop(a[0]),
+    "ensure": lambda a: print(ensure(a[0])),
+    "judge": lambda a: print(judge(sys.stdin.read())),
+    "handoff": lambda a: handoff(),
+    "maintain": lambda a: maintain(),
+}
+TAKES_NOTHING = {"judge", "handoff", "maintain"}
+
+
+def main(argv):
+    if not argv or argv[0] not in COMMANDS or len(argv) != (1 if argv[0] in TAKES_NOTHING else 2):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    try:
+        COMMANDS[argv[0]](argv[1:])
+    except HubError as e:
+        print(e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

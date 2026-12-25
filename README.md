@@ -1,39 +1,43 @@
-# claude-rc-ctl
+# claude-rc-hub
 
-複数のディレクトリで Claude Code の remote-control を常駐サービス（ユーザー単位の systemd）として動かし、登録・起動・停止・接続を単一のコマンドで管理する。
+Claude アプリのリモートコントロールで、フォルダごとに見出しを分けてセッションを整理する。フォルダを選んで話しかけるだけで、そのフォルダ専用の常駐（手元でセッションを動かし続けるサービス）が作られ、作業が引き継がれる。
+
+- **登録がいらない**: 初めてのフォルダを選ぶと、専用の常駐を自動で作る。2回目からは、サイドバーの見出しの「+」で直接始められる。
+- **モデルを選ぶ**: 引き継ぐとき、依頼の難しさに応じて Sonnet か Opus を選ぶ。
+- **手入れがいらない**: 1日1回 Claude を更新し、30日使わないフォルダの常駐を外す。
 
 ## 動作要件
 
-| 項目        | 内容                                                 |
-| ----------- | ---------------------------------------------------- |
-| OS          | systemd を使う Linux                                 |
-| コマンド    | `git`、`tmux`、`python3`、`systemctl`                |
-| Claude Code | nvm 経由（`~/.nvm`）で `claude` が使える状態         |
-| 権限        | 一般ユーザー（`sudo` は不要）                        |
-| 常駐の維持  | `loginctl enable-linger <ユーザー名>` を実行しておく |
+| 項目        | 内容                                                                |
+| ----------- | ------------------------------------------------------------------- |
+| OS          | systemd を使う Linux                                                |
+| コマンド    | `git`、`tmux`、`python3`                                            |
+| Claude Code | `claude` にログイン済みで、リモートコントロールを使える契約がある   |
+| 権限        | 一般ユーザー（`sudo` は不要）                                       |
+| 常駐の維持  | `loginctl enable-linger` を実行しておく（ログアウト後も動かすため） |
 
 ## インストール
 
+プロジェクトのフォルダをまとめて置いている場所を、常駐ディレクトリとして1つ指定する。次は `~/git` の例である。
+
 ```sh
-curl -fsSL https://github.com/nekono-dev/claude-rc-ctl/releases/latest/download/install.sh | sh -s -- install
+curl -fsSL https://github.com/nekono-dev/claude-rc-hub/releases/latest/download/install.sh | sh -s -- install \
+  --set CLAUDE_RC_HUB_ROOT="$HOME/git" \
+  --set CLAUDE_RC_HUB_TRUST="$HOME/git"
 ```
 
-コマンドは `~/.local/bin/claude-rc-ctl` に配置される。`~/.local/bin` を `PATH` に含めること。
+> [!WARNING] > `CLAUDE_RC_HUB_TRUST` は、このフォルダと配下のすべてを Claude の「信頼済み」にすることへの同意である。フォルダの中の設定やフック（自動で実行されるコマンド）が、確認なしで動くことがある。中身を把握していないものを置く場所は指定しないこと。
 
 ## 使い方
 
-```sh
-claude-rc-ctl add ~/work/myproj     # 登録して起動（名前は myproj）
-claude-rc-ctl attach myproj         # 初回は接続して、ディレクトリの信頼確認に応答する（抜けるときは Ctrl-b d）
-claude-rc-ctl attach .              # 登録名の代わりにディレクトリでも指定できる
-claude-rc-ctl list                  # 一覧と状態
-claude-rc-ctl self update           # 本体の更新
-```
+1. Claude アプリのリモートコントロールで、常駐ディレクトリの配下のフォルダを選び、依頼を送る。
+2. 承認を求められたら2回承認する（専用セッションの作成と、受付のセッションのアーカイブ）。
+3. サイドバーに現れたフォルダ名の見出しで、続きを進める。次からは見出しの「+」で始める。
 
 ## 文書
 
-| 文書                                   | 内容                                               |
-| -------------------------------------- | -------------------------------------------------- |
-| [使い方](docs/usage.md)                | 導入、全コマンド、設定、定期実行、困ったときの対処 |
-| [アーキテクチャ](docs/architecture.md) | 構成、起動と保守の仕組み、設計の理由               |
-| [ブランチ運用](docs/branch-rule_ja.md) | 開発時のブランチの切り方と取り込み方               |
+| 文書                                   | 内容                                           |
+| -------------------------------------- | ---------------------------------------------- |
+| [使い方](docs/usage.md)                | 導入、日常の操作、更新と削除、困ったときの対処 |
+| [アーキテクチャ](docs/architecture.md) | 仕組みと、設計の理由                           |
+| [開発](docs/development.md)            | 開発の準備、コマンド、決まりごと               |
