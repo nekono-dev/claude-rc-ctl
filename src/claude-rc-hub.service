@@ -1,0 +1,15 @@
+# 常駐ディレクトリで動く受付。配下のフォルダへの依頼を、専用の常駐へ引き継ぐ
+[Unit]
+Description=Claude Remote Control（受付）
+
+[Service]
+Type=forking
+ExecStart=%h/.local/share/claude-rc-hub/src/claude-rc-hub reception start
+ExecStop=%h/.local/share/claude-rc-hub/src/claude-rc-hub reception stop
+TimeoutStartSec=60
+TimeoutStopSec=30
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

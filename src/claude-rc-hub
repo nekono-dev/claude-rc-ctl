@@ -2,6 +2,8 @@
 """受付と専用の常駐を動かす。systemd とフックから呼ばれ、利用者が直接使うものではない。
 
   start <フォルダ>    常駐を tmux の中で起動し、つながるまで待つ（systemd から）
+  reception start     常駐ディレクトリで、引き継ぎのフックを付けた受付を起動する（systemd から）
+  reception stop      受付を止める（systemd から）
   stop <フォルダ>     常駐に終了を伝え、終わるまで待つ（systemd から）
   ensure <フォルダ>   専用の常駐を用意し、接続先を表示する
   judge               標準入力の依頼文を読み、任せるモデルを表示する
@@ -26,6 +28,7 @@ import claude_internal  # noqa: E402
 
 APP = "claude-rc-hub"
 CONFIG = os.path.expanduser(f"~/.config/{APP}/{APP}.env")
+STATE = os.path.expanduser(f"~/.local/state/{APP}")
 START_TIMEOUT = 45
 STOP_TIMEOUT = 20
 ENSURE_TRIES = 3
@@ -112,15 +115,20 @@ def tmux_command(directory):
 
 
 def start(directory):
-    """常駐を起動し、つながるまで待つ。信頼確認が出たら「Yes」を選ぶ"""
+    """専用の常駐を起動する"""
     real = os.path.realpath(directory)
     if not is_under_root(real):
         raise HubError(f"常駐ディレクトリの配下ではありません: {directory}")
     if not os.path.isdir(real):
         raise HubError(f"フォルダがありません: {directory}")
+    launch(real)
+
+
+def launch(real, *options):
+    """常駐を起動し、つながるまで待つ。信頼確認が出たら「Yes」を選ぶ"""
     claude, env = claude_env()
     tmux = tmux_command(real)
-    command = [claude, "remote-control", "--spawn", "same-dir", "--permission-mode", "auto"]
+    command = [claude, "remote-control", "--spawn", "same-dir", "--permission-mode", "auto", *options]
     made = run(*tmux, "new-session", "-d", "-s", "main", "-x", "200", "-y", "50", "-c", real, shlex.join(command), env=env)
     if made.returncode:
         raise HubError(f"tmux を起動できません: {made.stderr.strip()}")
@@ -129,6 +137,27 @@ def start(directory):
     except HubError:
         run(*tmux, "kill-server")
         raise
+
+
+def reception(action):
+    root = hub_root()
+    if action == "start":
+        launch(root, "--settings", write_reception_settings())
+    elif action == "stop":
+        stop(root)
+    else:
+        raise HubError(f"不明な操作です: {action}")
+
+
+def write_reception_settings():
+    """受付だけに読ませる設定。利用者全体の設定には書かないので、ほかのセッションではフックが動かない"""
+    command = f"{shlex.quote(os.path.realpath(__file__))} handoff"
+    hook = {"type": "command", "command": command, "timeout": 60, "statusMessage": "専用の常駐を用意しています"}
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    path = os.path.join(STATE, "reception.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}, f, ensure_ascii=False, indent=2)
+    return path
 
 
 def stop(directory):
@@ -287,6 +316,7 @@ def handoff():
 
 COMMANDS = {
     "start": lambda a: start(a[0]),
+    "reception": lambda a: reception(a[0]),
     "stop": lambda a: stop(a[0]),
     "ensure": lambda a: print(ensure(a[0])),
     "judge": lambda a: print(judge(sys.stdin.read())),
