@@ -25,6 +25,8 @@ const TRUST_YES =
   "  Trust this folder?\n\n    No, cancel\n  ❯ Yes, I trust this folder\n"
 const CONNECTED = "·✔︎· Connected · x\n    Capacity: 0/32\n"
 
+const READY = "·✔︎· Ready · x\n    Capacity: 0/32\n"
+
 const LOG = `{ printf '%s' "$(basename "$0")"; for a in "$@"; do printf '\\t%s' "$a"; done; echo; } >> "$HOME/calls.log"`
 
 const STUBS = {
@@ -57,6 +59,7 @@ P`,
 case "$1" in
   --version) cat "$HOME/version" 2>/dev/null; exit 0 ;;
   update) [ ! -e "$HOME/update-fails" ] || exit 1; echo "2.0.0 (Claude Code)" > "$HOME/version"; exit 0 ;;
+  remote-control) cat "$HOME/remote-control-error" 2>/dev/null; exit 1 ;;
 esac
 cat > "$HOME/claude.stdin"
 [ ! -e "$HOME/answer" ] || cat "$HOME/answer"`,
@@ -132,4 +135,4 @@ export function makeHub({ config = true } = {}) {
   return { home, bin, root, proj, stub, write, screens, run, answer, calls }
 }
 
-export { CONNECTED, TRUST_NO, TRUST_YES }
+export { CONNECTED, READY, TRUST_NO, TRUST_YES }

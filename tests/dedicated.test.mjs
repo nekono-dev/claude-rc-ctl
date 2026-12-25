@@ -1,10 +1,16 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
-import { existsSync, mkdirSync, symlinkSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  utimesSync,
+} from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import { CONNECTED, TRUST_NO, makeHub } from "./hub-helpers.mjs"
+import { CONNECTED, READY, TRUST_NO, makeHub } from "./hub-helpers.mjs"
 
 const keys = (h) =>
   h
@@ -22,8 +28,58 @@ test("start: 信頼済みのフォルダでは、キーを送らずに接続を�
   assert.equal(made[made.indexOf("-c") + 1], h.proj)
   assert.match(
     made.at(-1),
-    /claude remote-control --spawn same-dir --permission-mode auto$/,
+    /claude remote-control --spawn same-dir --permission-mode auto --no-create-session-in-dir --keep-environment$/,
   )
+})
+
+test("start: セッションがまだない画面（Ready）でも、つながったとみなす", async () => {
+  const h = makeHub()
+  h.screens(READY)
+  const r = await h.run(["start", h.proj])
+  assert.equal(r.status, 0, r.err)
+})
+
+const pointer = (h, name, env, ageSeconds = 0) => {
+  const path = join(".claude/projects/x", name)
+  mkdirSync(join(h.home, ".claude/projects/x"), { recursive: true })
+  h.write(path, JSON.stringify({ environmentId: env, dir: h.proj }))
+  const at = new Date(Date.now() - ageSeconds * 1000)
+  utimesSync(join(h.home, path), at, at)
+}
+const envIn = (h, name) =>
+  JSON.parse(readFileSync(join(h.home, ".claude/projects/x", name), "utf8"))
+    .environmentId
+
+test("start: 以前の起動で残った接続先の記録を写し、元の記録も残す", async () => {
+  const h = makeHub()
+  h.screens(READY)
+  pointer(h, "bridge-pointer.json", "env_before", 60)
+  assert.equal((await h.run(["start", h.proj])).status, 0)
+  assert.equal(envIn(h, "bridge-pointer.host.json"), "env_before")
+  assert.equal(envIn(h, "bridge-pointer.json"), "env_before")
+})
+
+test("start: 使用中の新しい記録を、以前の記録で上書きしない", async () => {
+  const h = makeHub()
+  h.screens(READY)
+  pointer(h, "bridge-pointer.json", "env_before", 60)
+  pointer(h, "bridge-pointer.host.json", "env_now")
+  assert.equal((await h.run(["start", h.proj])).status, 0)
+  assert.equal(envIn(h, "bridge-pointer.host.json"), "env_now")
+})
+
+test("start: 空のセッションを省けない版では、接続先を引き継いで既定の起動に戻す", async () => {
+  const h = makeHub()
+  h.screens(CONNECTED)
+  h.write("remote-control-error", "Error: Unknown argument: --keep-environment")
+  pointer(h, "bridge-pointer.json", "env_before", 60)
+  pointer(h, "bridge-pointer.host.json", "env_now")
+  const r = await h.run(["start", h.proj])
+  assert.equal(r.status, 0, r.err)
+  assert.match(r.err, /空のセッションが作られる/)
+  const made = h.calls("tmux").find((c) => c.includes("new-session"))
+  assert.match(made.at(-1), /--permission-mode auto$/)
+  assert.equal(envIn(h, "bridge-pointer.json"), "env_now")
 })
 
 test("start: 信頼確認では、印を Yes に移してから確定する", async () => {

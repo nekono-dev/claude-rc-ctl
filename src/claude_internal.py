@@ -7,7 +7,12 @@
 import glob
 import json
 import os
+import shutil
 from datetime import datetime, timezone
+
+# 接続先の記録の名前。空のセッションを作らずに起動した常駐は前者を、既定の起動では後者を読み書きする
+KEPT_POINTER = "bridge-pointer.host.json"
+DEFAULT_POINTER = "bridge-pointer.json"
 
 NEVER = datetime.min.replace(tzinfo=timezone.utc)
 
@@ -39,11 +44,40 @@ def _pointer(directory):
 
     置き場所の名前の決まり（記号の置き換え・長いパスの短縮）には頼らず、記録の中のフォルダ名で探す。
     """
-    for path in glob.glob(os.path.join(glob.escape(config_dir()), "projects", "*", "bridge-pointer.json")):
-        data = _read_json(path)
-        if data and data.get("dir") == directory:
-            return data, os.path.dirname(path)
-    return None, None
+    path = _pointer_path(directory)
+    return (_read_json(path), os.path.dirname(path)) if path else (None, None)
+
+
+def _pointer_path(directory):
+    """フォルダの接続先の記録のうち、今使われているもの。
+
+    起動の仕方で名前が変わり、使われなくなった方も残るため、置き場所ごとに新しい方だけを見る。
+    """
+    for project in glob.glob(os.path.join(glob.escape(config_dir()), "projects", "*")):
+        found = []
+        for name in (KEPT_POINTER, DEFAULT_POINTER):
+            try:
+                found.append((os.stat(os.path.join(project, name)).st_mtime_ns, os.path.join(project, name)))
+            except OSError:
+                pass
+        if found:
+            path = max(found)[1]
+            if (_read_json(path) or {}).get("dir") == directory:
+                return path
+    return None
+
+
+def carry_pointer(directory, kept):
+    """次の起動が読む名前に、接続先の記録を写す。
+
+    写さずに起動の仕方を変えると、同じ接続先を使えず「既に動いている」と拒否される。元の記録は残す。
+    """
+    path = _pointer_path(directory)
+    name = KEPT_POINTER if kept else DEFAULT_POINTER
+    if path and os.path.basename(path) != name:
+        target = os.path.join(os.path.dirname(path), name)
+        shutil.copyfile(path, target + ".hub")
+        os.replace(target + ".hub", target)
 
 
 def environment_id(directory):
