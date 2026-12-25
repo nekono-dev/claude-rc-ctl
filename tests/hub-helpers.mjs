@@ -45,9 +45,15 @@ case "$*" in *"enable --now"*)
   [ -z "\${HUB_POINTER_DIR:-}" ] || "$HOME/bin/write-pointer" "$HUB_POINTER_DIR" "$HUB_PID" ;;
 esac`,
   "write-pointer": `d="$HOME/.claude/projects/p-$(printf %s "$1" | cksum | cut -d' ' -f1)"; mkdir -p "$d"
-s=$(sed 's/.*) //' "/proc/$2/stat" | cut -d' ' -f20)
-printf '{"environmentId":"env_new","dir":"%s","pid":%s,"procStart":"%s"}' "$1" "$2" "$s" > "$d/bridge-pointer.json"`,
-  claude: `${LOG}`,
+/usr/bin/python3 - "$1" "$2" > "$d/bridge-pointer.json" <<'P'
+import json, sys
+started = open(f"/proc/{sys.argv[2]}/stat").read().rsplit(")", 1)[1].split()[19]
+print(json.dumps({"environmentId": "env_new", "dir": sys.argv[1], "pid": int(sys.argv[2]), "procStart": started}))
+P`,
+  // 判定の答えを $HOME/answer から返す。標準入力は $HOME/claude.stdin に残す
+  claude: `${LOG}
+cat > "$HOME/claude.stdin"
+[ ! -e "$HOME/answer" ] || cat "$HOME/answer"`,
 }
 
 /** 一時ホーム・常駐ディレクトリ（root）・配下のフォルダ（proj）を用意する */
@@ -97,6 +103,18 @@ export function makeHub({ config = true } = {}) {
       p.stdin.end(input)
       p.on("close", (status) => done({ status, out, err }))
     })
+  /** 判定の答え。true にする項目の名前を並べる */
+  const answer = (...yes) =>
+    write(
+      "answer",
+      JSON.stringify({
+        structured_output: Object.fromEntries(
+          ["cause_unknown", "design_decision", "risky_area", "vague_goal"].map(
+            (k) => [k, yes.includes(k)],
+          ),
+        ),
+      }),
+    )
   const calls = (name) =>
     existsSync(join(home, "calls.log"))
       ? readFileSync(join(home, "calls.log"), "utf8")
@@ -105,7 +123,7 @@ export function makeHub({ config = true } = {}) {
           .map((l) => l.split("\t"))
           .filter((c) => !name || c[0] === name)
       : []
-  return { home, bin, root, proj, stub, write, screens, run, calls }
+  return { home, bin, root, proj, stub, write, screens, run, answer, calls }
 }
 
 export { CONNECTED, TRUST_NO, TRUST_YES }

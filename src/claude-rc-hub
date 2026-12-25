@@ -4,9 +4,13 @@
   start <フォルダ>    常駐を tmux の中で起動し、つながるまで待つ（systemd から）
   stop <フォルダ>     常駐に終了を伝え、終わるまで待つ（systemd から）
   ensure <フォルダ>   専用の常駐を用意し、接続先を表示する
+  judge               標準入力の依頼文を読み、任せるモデルを表示する
+  handoff             受付のフック。標準入力の依頼を、専用の常駐へ引き継ぐ手順を返す
 """
 
+import concurrent.futures
 import hashlib
+import json
 import os
 import pwd
 import re
@@ -25,6 +29,17 @@ CONFIG = os.path.expanduser(f"~/.config/{APP}/{APP}.env")
 START_TIMEOUT = 45
 STOP_TIMEOUT = 20
 ENSURE_TRIES = 3
+JUDGE_TIMEOUT = 25
+# 依頼文がこれより長いと、フックの出力が途中で切られるおそれがあるため、会話記録を読ませる
+MAX_PROMPT = 4000
+
+# 難易度を決める確認項目。1つでも当てはまれば Opus に任せる
+QUESTIONS = {
+    "cause_unknown": "不具合や遅さなどの原因がまだ分かっておらず、調査が必要",
+    "design_decision": "構成・方式・移行手順を新しく決める必要がある。既存の作りにならって足すだけなら false",
+    "risky_area": "同時実行の競合、認証方式、データ移行、データ消失のいずれかに関わる",
+    "vague_goal": "何をすれば完了かが依頼文から読み取れない",
+}
 
 
 class HubError(Exception):
@@ -192,15 +207,96 @@ def ensure(directory):
     raise HubError(f"専用の常駐を用意できませんでした（{real}）: {reason}")
 
 
+# --- 引き継ぎ ---------------------------------------------------------------
+
+
+def choose_model(answers):
+    """4項目の答えからモデルを選ぶ。答えがそろわないときは、難しい依頼を取りこぼさないよう Opus にする"""
+    if not isinstance(answers, dict) or set(answers) != set(QUESTIONS):
+        return "opus"
+    return "sonnet" if all(v is False for v in answers.values()) else "opus"
+
+
+def judge(prompt):
+    """固定の Sonnet に確認項目を答えさせる。利用者の設定やフックは読ませない"""
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(QUESTIONS),
+        "properties": {k: {"type": "boolean", "description": v} for k, v in QUESTIONS.items()},
+    }
+    try:
+        claude, env = claude_env()
+        out = run(
+            claude, "-p", "--model", "sonnet", "--safe-mode", "--tools", "", "--no-session-persistence",
+            "--system-prompt", "あなたは依頼の分類係。依頼には取り組まず、各項目を依頼文だけから真偽で答える。",
+            "--output-format", "json", "--json-schema", json.dumps(schema, ensure_ascii=False),
+            input=f"<依頼文>{prompt}</依頼文>", env=env, cwd="/", timeout=JUDGE_TIMEOUT,
+        ).stdout  # fmt: skip
+        return choose_model(json.loads(out)["structured_output"])
+    except (HubError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return "opus"
+
+
+def handoff_prompt(prompt, transcript):
+    if len(prompt) <= MAX_PROMPT:
+        return f"{prompt}\n\n（受付からの引き継ぎ。元の会話記録: {transcript}）"
+    return (
+        f"{prompt[:500]}…\n\n（受付からの引き継ぎ。依頼文が長いため冒頭だけを載せた。"
+        f"全文は元の会話記録にある、利用者の最後の発言を読むこと: {transcript}）"
+    )
+
+
+def handoff_steps(event):
+    """受付のセッションに渡す手順。判断が要らないよう、値をすべて埋めておく"""
+    cwd, prompt = event["cwd"], event["prompt"]
+    if not is_under_root(cwd):
+        return None
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        env_id, model = pool.submit(ensure, cwd), pool.submit(judge, prompt)
+        args = {
+            "environment_id": env_id.result(),
+            "model": model.result(),
+            "title": (prompt.strip().splitlines() or ["引き継ぎ"])[0][:40],
+            "prompt": handoff_prompt(prompt, event["transcript_path"]),
+        }
+    name = os.path.basename(os.path.realpath(cwd))
+    done = f"「{name}」の専用セッションへ引き継ぎました。次からは、サイドバーの「{name}」の「+」で直接始められます。"
+    return (
+        "このフォルダへの依頼は、専用の常駐へ引き継ぐ。依頼そのものには取り組まず、次の手順だけを順に行う。\n"
+        f"1. mcp__claude-code-remote__create_session を、次の引数のまま呼ぶ: {json.dumps(args, ensure_ascii=False)}\n"
+        f"2. 成功したら、次の文だけを書く: {done}\n"
+        "3. mcp__claude-code-remote__get_session を引数なしで呼び、自分の id を得る。\n"
+        "4. mcp__claude-code-remote__archive_session で、その id をアーカイブする。\n"
+        "1 が失敗したり拒否されたりしたら、2 以降は行わず、理由を利用者に伝えて終わる。"
+    )
+
+
+def handoff():
+    try:
+        steps = handoff_steps(json.load(sys.stdin))
+    except Exception as e:  # どんな失敗でも、受付が依頼を黙って処理しないようにする
+        steps = (
+            "このフォルダへの依頼は専用の常駐へ引き継ぐ決まりだが、準備に失敗した。依頼には取り組まず、"
+            f"セッションの作成もアーカイブもせず、次の理由を利用者に伝えて終わる: {e or type(e).__name__}"
+        )
+    if steps:
+        output = {"hookEventName": "UserPromptSubmit", "additionalContext": steps}
+        print(json.dumps({"hookSpecificOutput": output}, ensure_ascii=False))
+
+
 COMMANDS = {
     "start": lambda a: start(a[0]),
     "stop": lambda a: stop(a[0]),
     "ensure": lambda a: print(ensure(a[0])),
+    "judge": lambda a: print(judge(sys.stdin.read())),
+    "handoff": lambda a: handoff(),
 }
+TAKES_NOTHING = {"judge", "handoff"}
 
 
 def main(argv):
-    if len(argv) != 2 or argv[0] not in COMMANDS:
+    if not argv or argv[0] not in COMMANDS or len(argv) != (1 if argv[0] in TAKES_NOTHING else 2):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     try:
