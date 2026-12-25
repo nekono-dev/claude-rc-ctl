@@ -37,6 +37,8 @@ ENSURE_TRIES = 3
 JUDGE_TIMEOUT = 25
 UPDATE_TIMEOUT = 600
 KEEP_DAYS = 30
+# 起動のたびに空のセッションを増やさない。前者だけでは接続先が引き継がれないため、必ず組で使う
+NO_SESSION = ("--no-create-session-in-dir", "--keep-environment")
 WANTS = os.path.expanduser("~/.config/systemd/user/default.target.wants")
 # 依頼文がこれより長いと、フックの出力が途中で切られるおそれがあるため、会話記録を読ませる
 MAX_PROMPT = 4000
@@ -133,6 +135,12 @@ def launch(real, *options):
     """常駐を起動し、つながるまで待つ。信頼確認が出たら「Yes」を選ぶ"""
     claude, env = claude_env()
     tmux = tmux_command(real)
+    keeps = can_skip_session(claude, env)
+    if keeps:
+        options = (*NO_SESSION, *options)
+    else:
+        print("この版の Claude では、起動のたびに空のセッションが作られることがあります", file=sys.stderr)
+    claude_internal.carry_pointer(real, keeps)
     command = [claude, "remote-control", "--spawn", "same-dir", "--permission-mode", "auto", *options]
     made = run(*tmux, "new-session", "-d", "-s", "main", "-x", "200", "-y", "50", "-c", real, shlex.join(command), env=env)
     if made.returncode:
@@ -143,6 +151,19 @@ def launch(real, *options):
         run(*tmux, "kill-server")
         raise
     write_state(version_file(real), claude_version(claude, env))
+
+
+def can_skip_session(claude, env):
+    """空のセッションを作らない起動ができる版か。
+
+    --keep-environment は公式の説明に載っていないため、なくなったら既定の起動に戻す。--help は知らない指定も
+    通すので、必ず引数の誤りで終わる呼び出し（--capacity 0）をして、どの指定が断られたかで見分ける。
+    """
+    try:
+        done = run(claude, "remote-control", *NO_SESSION, "--capacity", "0", env=env, cwd="/", stdin=subprocess.DEVNULL, timeout=10)
+    except subprocess.TimeoutExpired:
+        return True
+    return not re.search(r"Unknown argument: --(keep-environment|no-create-session-in-dir)", done.stdout + done.stderr)
 
 
 def claude_version(claude, env):
@@ -216,7 +237,7 @@ def wait_connected(tmux):
         screen = shown.stdout
         if "Trust this folder?" in screen and not re.search(r"Trust this folder\? (Yes|No)", screen):
             answer_trust(tmux, screen)
-        elif re.search(r"\bConnected\b", screen):
+        elif re.search(r"\b(Ready|Connected)\b", screen):  # Ready はセッションがまだないとき
             return
         time.sleep(0.2)
     raise HubError("常駐が時間内につながりませんでした: " + last_lines(screen))
