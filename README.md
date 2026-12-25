@@ -25,6 +25,7 @@ curl -fsSL https://github.com/nekono-dev/claude-rc-ctl/releases/latest/download/
 ```sh
 claude-rc-ctl add ~/work/myproj     # 登録して起動（名前は myproj）
 claude-rc-ctl attach myproj         # 初回は接続して、ディレクトリの信頼確認に応答する（抜けるときは Ctrl-b d）
+claude-rc-ctl attach .              # 登録名の代わりにディレクトリでも指定できる
 claude-rc-ctl list                  # 一覧と状態
 claude-rc-ctl self update           # 本体の更新
 ```

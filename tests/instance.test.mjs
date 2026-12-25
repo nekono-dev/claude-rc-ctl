@@ -1,5 +1,12 @@
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
 import { CTL, makeEnv } from "./helpers.mjs"
@@ -181,4 +188,94 @@ test("不正な起動方式では登録情報を作らずに失敗する", () =>
   assert.match(r.err, /same-dir か worktree/)
   assert.ok(!existsSync(join(e.confDir, "bad.env")))
   assert.ok(!e.calls().some((c) => c.includes("enable --now")))
+})
+
+test("登録名の代わりにディレクトリを指定して操作できる", () => {
+  const e = makeEnv()
+  const d = proj(e, "my proj")
+  assert.equal(e.run(CTL, ["add", d, "p1"]).status, 0)
+  symlinkSync(d, join(e.home, "link"))
+  for (const [target, cwd] of [
+    ["./my proj", e.home],
+    ["my proj", e.home],
+    ["my proj/", e.home],
+    ["./link", e.home],
+    [d, e.home],
+    [".", d],
+  ]) {
+    const before = e.calls().length
+    const r = e.run(CTL, ["attach", target], {}, cwd)
+    assert.equal(r.status, 0, r.err)
+    assert.deepEqual(
+      e.calls().slice(before),
+      ["tmux -L claude-rc-p1 attach -t p1"],
+      target,
+    )
+  }
+  for (const c of ["start", "stop", "restart", "status"]) {
+    assert.equal(e.run(CTL, [c, "."], {}, d).status, 0)
+    assert.ok(e.calls().includes(`systemctl --user ${c} claude-rc@p1.service`))
+  }
+  assert.equal(e.run(CTL, ["logs", "."], {}, d).status, 0)
+  assert.ok(
+    e
+      .calls()
+      .some((c) => c.startsWith("journalctl --user -u claude-rc@p1.service")),
+  )
+  const m = e.run(CTL, ["maintain", "--dry-run", "."], {}, d)
+  assert.equal(m.status, 0, m.err)
+  assert.ok(
+    e.calls().includes("systemctl --user is-active claude-rc@p1.service"),
+  )
+
+  const r = e.run(CTL, ["remove", "."], {}, d)
+  assert.equal(r.status, 0, r.err)
+  assert.match(r.out, /登録解除しました: p1/)
+  assert.ok(
+    e.calls().includes("systemctl --user disable --now claude-rc@p1.service"),
+  )
+  assert.ok(!existsSync(join(e.confDir, "p1.env")))
+  assert.ok(existsSync(d))
+})
+
+test("登録名とディレクトリの綴りが同じときは登録名を優先し、./ を付けるとディレクトリになる", () => {
+  const e = makeEnv()
+  e.register("same", "/work/other")
+  e.register("local", proj(e, "same"))
+  e.run(CTL, ["attach", "same"])
+  assert.ok(e.calls().includes("tmux -L claude-rc-same attach -t same"))
+  e.run(CTL, ["attach", "./same"])
+  assert.ok(e.calls().includes("tmux -L claude-rc-local attach -t local"))
+})
+
+test("削除済みのディレクトリの登録も、パスを指定して解除できる", () => {
+  const e = makeEnv()
+  const d = proj(e, "gone")
+  e.register("g", d)
+  rmSync(d, { recursive: true })
+  const r = e.run(CTL, ["remove", "./gone"])
+  assert.equal(r.status, 0, r.err)
+  assert.ok(!existsSync(join(e.confDir, "g.env")))
+})
+
+test("未登録のディレクトリと、複数の登録があるディレクトリでは何もせずに失敗する", () => {
+  const e = makeEnv()
+  const d = proj(e, "multi")
+  let r = e.run(CTL, ["remove", "."], {}, d)
+  assert.notEqual(r.status, 0)
+  assert.match(r.err, /未登録です/)
+
+  e.register("m1", d)
+  e.register("m2", d)
+  // 登録したディレクトリの下は対象にしない
+  r = e.run(CTL, ["remove", "."], {}, proj(e, "multi/sub"))
+  assert.notEqual(r.status, 0)
+  assert.match(r.err, /未登録です/)
+
+  r = e.run(CTL, ["remove", "."], {}, d)
+  assert.notEqual(r.status, 0)
+  assert.match(r.err, /複数の登録があります.*m1 m2/)
+  assert.ok(existsSync(join(e.confDir, "m1.env")))
+  assert.ok(existsSync(join(e.confDir, "m2.env")))
+  assert.deepEqual(e.calls(), [])
 })
