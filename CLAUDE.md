@@ -6,7 +6,7 @@ How to work in this repository. Do not record progress, development notes, or ar
 
 1. Check that the skills below are available. If any are missing, stop and guide the user through the installation.
 2. Read `docs/progress.md` for the current state and the next step.
-3. Read `docs/spec.md` before changing behavior.
+3. Read `docs/spec/SPEC.md` before changing behavior.
 
 ## Required skills
 
@@ -32,22 +32,31 @@ For other agents: `npx skills add addyosmani/agent-skills`
 
 ## Workflow
 
-1. Clarify → spec → plan → implement. Get the user's approval before moving from one phase to the next.
-2. Make changes on a branch, following `bmw-workflow`. Never commit to `main`.
-3. Resolve unknowns by testing or asking, not by guessing.
-4. Update the matching document in the same change, then update `docs/progress.md`.
+Invoke the skill for each phase, in this order. Do not write these documents without it. Follow the skill's content and gates, but save to the paths below instead of the skill's defaults.
+
+| Phase        | Skill                                                   | Output                                                         |
+| ------------ | ------------------------------------------------------- | -------------------------------------------------------------- |
+| 1. Clarify   | `interview-me`                                          | `docs/intent/<topic>.md`                                       |
+| 2. Specify   | `spec-driven-development`                               | `docs/spec/SPEC.md`, and `docs/architecture.md` for the design |
+| 3. Plan      | `planning-and-task-breakdown`                           | `docs/spec/plan.md`, and tasks in `docs/progress.md`           |
+| 4. Implement | `incremental-implementation`, `test-driven-development` | Code, tests, and matching documents                            |
+
+- Stop at the end of each phase and wait for the user's explicit approval. An answer to one question is not approval of the whole document.
+- After a spec has shipped, write each follow-up change as `docs/spec/SPEC-<change>.md`.
+- Make changes on a branch, following `bmw-workflow`. Never commit to `main`.
+- Resolve unknowns by testing or asking, not by guessing.
+- Update the matching document in the same change, then update `docs/progress.md`.
 
 Write documents, comments, and messages in Japanese. This file and `AGENTS.md` are in English.
 
 ## Where things are written
 
-| Document               | Content                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------- |
-| `README.md`            | Introduction for users                                                          |
-| `docs/usage.md`        | Installation and operation                                                      |
-| `docs/architecture.md` | Structure, mechanisms, and design reasons                                       |
-| `docs/development.md`  | Setup, commands, tests, and conventions                                         |
-| `docs/spec.md`         | What to build and how completion is judged                                      |
-| `docs/plan.md`         | Implementation plan (use this instead of `tasks/plan.md`)                       |
-| `docs/progress.md`     | Current state, task list, and open issues (use this instead of `tasks/todo.md`) |
-| `docs/intent/`         | Confirmed intent behind the work                                                |
+| Document               | Content                                                              |
+| ---------------------- | -------------------------------------------------------------------- |
+| `README.md`            | Introduction for users                                               |
+| `docs/usage.md`        | Installation and operation                                           |
+| `docs/architecture.md` | Structure, mechanisms, and design reasons                            |
+| `docs/development.md`  | Setup, commands, tests, and conventions                              |
+| `docs/spec/`           | What to build, how completion is judged, and the implementation plan |
+| `docs/progress.md`     | Current state, task list, and open issues                            |
+| `docs/intent/`         | Confirmed intent behind the work                                     |
