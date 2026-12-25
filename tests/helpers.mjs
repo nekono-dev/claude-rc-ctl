@@ -64,12 +64,12 @@ export function makeEnv() {
     GIT_COMMITTER_NAME: "t",
     GIT_COMMITTER_EMAIL: "t@example.test",
   }
-  const run = (cmd, args = [], extra = {}) => {
+  const run = (cmd, args = [], extra = {}, cwd = home) => {
     const t0 = Date.now()
     const r = spawnSync(cmd, args, {
       env: { ...env, ...extra },
       encoding: "utf8",
-      cwd: home,
+      cwd,
     })
     return {
       status: r.status,

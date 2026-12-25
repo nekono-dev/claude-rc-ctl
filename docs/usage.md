@@ -27,6 +27,18 @@ claude-rc-ctl start|stop|restart|status myproj
 claude-rc-ctl remove myproj              # 停止して登録解除
 ```
 
+`add` 以外で登録を指定するところ（`attach`・`logs`・`maintain`・`start`・`stop`・`restart`・`status`・`remove`）には、登録名の代わりに、登録したディレクトリのパスも指定できる。
+
+```sh
+claude-rc-ctl attach ./myproj            # ディレクトリで指定
+cd ~/work/myproj && claude-rc-ctl remove .   # 現在のディレクトリの登録を解除
+```
+
+- `/` を含むものと `.`・`..` はディレクトリとして扱う。それ以外は登録名を優先し、該当する登録名がなければディレクトリとして探す。
+- 登録したディレクトリそのものだけが対象で、その下のディレクトリを指定しても該当しない。
+- 同じディレクトリを複数の名前で登録しているときは、候補の登録名を表示して中止する。登録名で指定し直す。
+- `remove` は登録を解除するだけで、ディレクトリは削除しない。削除済みのディレクトリも、元のパスで指定できる。
+
 初回は `attach` で接続し、ディレクトリの信頼確認に応答する。
 
 ## 設定

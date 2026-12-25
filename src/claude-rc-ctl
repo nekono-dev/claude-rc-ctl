@@ -16,19 +16,22 @@ usage() {
   add [--spawn <same-dir|worktree>] <dir> [name]
                      ディレクトリを登録して起動（name 省略時はディレクトリ名、
                      --spawn 省略時は same-dir）
-  remove <name>      停止して登録解除
+  remove <対象>      停止して登録解除
   list               登録済みの一覧と状態
-  start|stop|restart|status <name>
-  maintain [--dry-run] <name|--all>
+  start|stop|restart|status <対象>
+  maintain [--dry-run] <対象|--all>
                      claude 本体が更新された・実行ファイルが消えたサーバーを再起動し、起動失敗と
                      認証失敗を警告する（--all は使われない版の削除も行う。--dry-run は判定の表示のみ）
-  attach <name>      tmux 画面に接続（抜けるときは Ctrl-b d）
-  logs <name>        画面の直近出力とジャーナルを表示
+  attach <対象>      tmux 画面に接続（抜けるときは Ctrl-b d）
+  logs <対象>        画面の直近出力とジャーナルを表示
   self update [--ref NAME] [--set KEY=VALUE ...]
                                       導入中のブランチ・タグの最新へ更新（--ref で切り替え）
   self refs                           切り替えられるブランチとタグを表示
   self uninstall [--purge]            本体を削除（--purge で登録・設定も削除）
   self status                         導入情報を表示
+
+<対象> には登録名か、登録したディレクトリのパス（. や ./myproj など）を指定する。
+同じ綴りの登録名とディレクトリがあるときは登録名を優先する（ディレクトリは ./ を付けて指定する）
 
 設定ファイル: $CONF_DIR/<name>.env
   CLAUDE_RC_DIR              対象ディレクトリ（必須）
@@ -40,7 +43,30 @@ usage() {
 USAGE
 }
 
-need_name() { [ $# -ge 1 ] || { usage; exit 1; }; [ -f "$CONF_DIR/$1.env" ] || { echo "未登録です: $1" >&2; exit 1; }; }
+# need_name <登録名|ディレクトリ>: 対象の登録を特定し、登録名を NAME に入れる。特定できなければ終了する
+# / を含むものと . と .. はディレクトリとして扱う。それ以外は登録名を優先し、なければディレクトリとして探す
+need_name() {
+  [ $# -ge 1 ] && [ -n "$1" ] || { usage; exit 1; }
+  local f d target found=()
+  case "$1" in
+    */*|.|..) ;;
+    *) if [ -f "$CONF_DIR/$1.env" ]; then NAME="$1"; return 0; fi ;;
+  esac
+  # 削除済みのディレクトリの登録も解除できるよう、実在しないパスも受け付ける
+  target="$(realpath -m -- "$1")"
+  for f in "$CONF_DIR"/*.env; do
+    [ -f "$f" ] || continue
+    # shellcheck source=/dev/null
+    d="$(. "$f"; echo "${CLAUDE_RC_DIR:-}")"
+    [ -n "$d" ] && [ "$(realpath -m -- "$d")" = "$target" ] || continue
+    found+=("$(basename "$f" .env)")
+  done
+  case "${#found[@]}" in
+    0) echo "未登録です: $1" >&2; exit 1 ;;
+    1) NAME="${found[0]}" ;;
+    *) echo "同じディレクトリに複数の登録があります。登録名で指定してください: ${found[*]}" >&2; exit 1 ;;
+  esac
+}
 
 is_trusted() {
   python3 - "$1" <<'PY'
@@ -397,9 +423,9 @@ case "$cmd" in
     ;;
   remove)
     need_name "$@"
-    systemctl --user disable --now "$(unit "$1")" || true
-    rm -f "$CONF_DIR/$1.env" "$STATE_DIR/$1.failed" "$STATE_DIR/$1.authfail"
-    echo "登録解除しました: $1"
+    systemctl --user disable --now "$(unit "$NAME")" || true
+    rm -f "$CONF_DIR/$NAME.env" "$STATE_DIR/$NAME.failed" "$STATE_DIR/$NAME.authfail"
+    echo "登録解除しました: $NAME"
     ;;
   list)
     shopt -s nullglob
@@ -413,7 +439,7 @@ case "$cmd" in
     ;;
   start|stop|restart|status)
     need_name "$@"
-    systemctl --user "$cmd" "$(unit "$1")"
+    systemctl --user "$cmd" "$(unit "$NAME")"
     ;;
   maintain)
     dry=0
@@ -429,18 +455,18 @@ case "$cmd" in
       exit "$rc"
     fi
     need_name "$@"
-    maintain_one "$1" "$dry"
+    maintain_one "$NAME" "$dry"
     ;;
   attach)
     need_name "$@"
-    exec tmux -L "claude-rc-$1" attach -t "$1"
+    exec tmux -L "claude-rc-$NAME" attach -t "$NAME"
     ;;
   logs)
     need_name "$@"
     echo "=== 画面出力 ==="
-    tmux -L "claude-rc-$1" capture-pane -p -t "$1" 2>/dev/null || echo "(起動していません)"
+    tmux -L "claude-rc-$NAME" capture-pane -p -t "$NAME" 2>/dev/null || echo "(起動していません)"
     echo "=== journal ==="
-    journalctl --user -u "$(unit "$1")" -n 30 --no-pager
+    journalctl --user -u "$(unit "$NAME")" -n 30 --no-pager
     ;;
   self)
     case "${1:-}" in
